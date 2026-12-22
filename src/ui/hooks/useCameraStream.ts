@@ -18,7 +18,13 @@ function sleep(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
 }
 
+/** The camera was granted, but the browser refused to play its preview — a different problem from a denied camera. */
+class PlaybackBlockedError extends Error {}
+
 function formatCameraError(err: unknown): { status: StreamStatus; message: string } {
+  if (err instanceof PlaybackBlockedError) {
+    return { status: 'error', message: `The browser blocked the camera preview. Press Start camera again. (${err.message})` }
+  }
   const name = err instanceof DOMException ? err.name : err instanceof Error ? err.name : ''
   const message = err instanceof Error ? err.message : String(err)
   const text = `${name} ${message}`.toLowerCase()
@@ -216,6 +222,14 @@ export function useCameraStream() {
     setInfo(null)
     setStatus('requesting')
 
+    // Safari only lets a video play that was started by a tap, and by the time the camera is granted
+    // the tap has expired. Playing the still empty element now keeps the permission for later.
+    const element = videoRef.current
+    if (element) {
+      element.muted = true
+      element.play().catch(() => undefined)
+    }
+
     const constraintsList: MediaStreamConstraints[] = [
       { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
       { video: { facingMode: 'environment' }, audio: false },
@@ -256,7 +270,9 @@ export function useCameraStream() {
 
         setStatus('waiting-metadata')
         await waitForMetadata(video, token)
-        await video.play()
+        await video.play().catch((cause: unknown) => {
+          throw new PlaybackBlockedError(cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause))
+        })
         await waitForDrawableFrame(video, token)
 
         if (startTokenRef.current !== token) {
