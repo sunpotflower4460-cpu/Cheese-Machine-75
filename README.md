@@ -42,6 +42,8 @@ npm run e2e      # all user journeys in Chromium with a synthetic camera; needs 
 
 For `npm run e2e`, install Playwright once: `npm install --no-save playwright@1.63.0 && npx playwright install chromium`. `E2E_BROWSER=webkit npm run e2e` runs the same journeys in Safari's engine. Set `E2E_SHOTS=<folder>` to keep screenshots.
 
+`node tools/evaluate-recording.mjs <video>` runs the detector over a recording of a covered camera and reports candidates, thresholds and which drawn tracks it finds. Needs ffmpeg.
+
 `dist/` is static and uses hash URLs, so any static host works.
 
 ## Relationship to Node-AI-Z
@@ -129,7 +131,7 @@ These percentages are design choices that order the evidence. They are not measu
 - Anything that happens between two samples is not seen.
 - Phone cameras apply noise reduction and compression that the browser cannot switch off. Faint or one-pixel events can disappear before the app sees them.
 - Many browsers do not report the exposure time. It is then shown as "not reported".
-- Detection was tested on synthetic tracks and on real lens-cap frames from one camera model (see [the audit](docs/final-audit.md)), not on phones and not against a reference particle detector.
+- Detection was tested on synthetic tracks and on real lens-cap frames from one camera model (see [the audit](docs/final-audit.md)), not on phones ([test plan, in Japanese](docs/device-test-request.md)) and not against a reference particle detector.
 - Not suitable for measuring radiation, or for medical or safety decisions.
 
 ## Not planned for now

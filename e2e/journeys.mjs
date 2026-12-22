@@ -253,6 +253,23 @@ await journey('backup export → import into an empty browser', async () => {
     assert.ok(overflow <= 0, `${name} scrolls sideways by ${overflow}px on a phone`)
   }
   await other.context.close()
+
+  // An observation without candidates is a result too: nothing is saved, but it can be exported.
+  const empty = await open('quiet', { profile: join(work, 'empty') })
+  await nav(empty.page, 'Archive').click()
+  assert.ok(await button(empty.page, 'Export backup').isDisabled())
+  await nav(empty.page, 'Observe').click()
+  await button(empty.page, 'Start camera').click()
+  await button(empty.page, 'Start observation').click()
+  await empty.page.waitForTimeout(2000)
+  await button(empty.page, 'End session').click()
+  await nav(empty.page, 'Archive').click()
+  const [nullResult] = await Promise.all([empty.page.waitForEvent('download'), button(empty.page, 'Export backup').click()])
+  await nullResult.saveAs(join(work, 'null-result.json'))
+  const exported = JSON.parse(readFileSync(join(work, 'null-result.json'), 'utf8'))
+  assert.equal(exported.crystals.length, 0)
+  assert.ok(exported.sessions[0].analyzedFrameCount > 0)
+  await empty.context.close()
 })
 
 await journey('no script errors', async () => {

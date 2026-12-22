@@ -35,6 +35,8 @@ export function ArchivePage({ store, navigate, navigateToEvent }: ArchivePagePro
     }
   }
 
+  // A session without candidates is a result too, so it can be exported.
+  const nothingToBackUp = crystals.length + sessions.length + baselines.length === 0
   const stamp = () => new Date().toISOString().slice(0, 10)
   const exportJson = () => downloadText(
     `cheese-machine-75-${stamp()}.json`, serializeArchive({ crystals, sessions, profiles, baselines }), 'application/json',
@@ -79,7 +81,7 @@ export function ArchivePage({ store, navigate, navigateToEvent }: ArchivePagePro
         </div>
 
         <div className="flex flex-wrap items-center gap-2 mb-2">
-          <button onClick={exportJson} disabled={crystals.length === 0} className={fileButton}>Export backup</button>
+          <button onClick={exportJson} disabled={nothingToBackUp} className={fileButton}>Export backup</button>
           <button onClick={exportCsv} disabled={crystals.length === 0} className={fileButton}>Export CSV</button>
           <button onClick={() => fileRef.current?.click()} className={fileButton}>Import backup</button>
           <input
