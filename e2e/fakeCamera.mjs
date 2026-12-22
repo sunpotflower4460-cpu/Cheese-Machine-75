@@ -50,7 +50,8 @@ export function writeFakeCamera(path, { width = 640, height = 480, frames, track
  * with a canvas stream of the same scene. Permission prompts and camera hardware are not covered.
  */
 export function installCanvasCamera({ hotPixels, tracks, frames, width = 640, height = 480 }) {
-  navigator.mediaDevices.getUserMedia = async () => {
+  // On the prototype: WebKit may recreate the navigator.mediaDevices object and lose a property set on it.
+  MediaDevices.prototype.getUserMedia = async () => {
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height

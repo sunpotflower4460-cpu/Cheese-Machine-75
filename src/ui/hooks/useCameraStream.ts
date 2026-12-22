@@ -222,14 +222,6 @@ export function useCameraStream() {
     setInfo(null)
     setStatus('requesting')
 
-    // Safari only lets a video play that was started by a tap, and by the time the camera is granted
-    // the tap has expired. Playing the still empty element now keeps the permission for later.
-    const element = videoRef.current
-    if (element) {
-      element.muted = true
-      element.play().catch(() => undefined)
-    }
-
     const constraintsList: MediaStreamConstraints[] = [
       { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
       { video: { facingMode: 'environment' }, audio: false },
