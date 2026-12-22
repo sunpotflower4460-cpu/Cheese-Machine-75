@@ -126,11 +126,13 @@ export function buildGuideText(
   // Bridge guide
   let bridgeGuide = ''
   if (hasNode('likely_sensor_artifact')) {
-    bridgeGuide = 'Run a dark calibration and see whether this place lights up again. If it does, review this event as a likely artifact.'
+    bridgeGuide = qualityFlags.includes('hot-pixel-overlap-high')
+      ? 'The dark calibration already knows these pixels as unreliable. Discard this event, or save it and review it as a likely artifact.'
+      : 'Run a dark calibration and see whether this place lights up again. If it does, review this event as a likely artifact.'
   } else if (similar?.stance === 'artifact-leaning') {
-    bridgeGuide = 'Open the similar events in the Revised tab and check why they were judged artifacts before spending more time on this one.'
+    bridgeGuide = 'Open the similar events and check why they were judged artifacts before spending more time on this one.'
   } else if (similar?.stance === 'conflicting' || similar?.stance === 'unresolved') {
-    bridgeGuide = 'Hold this as interesting and recheck it alongside the similar events in the Revised tab. Their status is not settled either.'
+    bridgeGuide = 'Hold this as interesting and recheck it alongside the similar events. Their status is not settled either.'
   } else if (!qualityFlags.includes('calibrated-session') && result.input.sourceType === 'camera') {
     bridgeGuide = 'Run a dark calibration for this camera, then keep observing. Without it, a hot pixel cannot be ruled out.'
   } else if (hasNode('simulation_recommended')) {

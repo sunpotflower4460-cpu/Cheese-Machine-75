@@ -75,7 +75,7 @@ export function candidateWording(input: CandidateWordingInput): CandidateWording
   }
 
   const shortLabel = getCandidateLabel(input.morphology)
-  const summarySentence = `This frame contains a ${shortLabel} measured ${getMeasuredSummary(input.measuredSource)}.`
+  const summarySentence = `This frame contains ${/^[aeiou]/i.test(shortLabel) ? 'an' : 'a'} ${shortLabel} measured ${getMeasuredSummary(input.measuredSource)}.`
   const placeholder = shouldCapClaimStrength(input.measuredSource)
   const artifactRisk = hasHighArtifactRisk(input)
   const calibrated = isCalibrated(input)
