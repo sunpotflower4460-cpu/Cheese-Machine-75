@@ -54,6 +54,9 @@ export function installCanvasCamera({ hotPixels, tracks, frames, width = 640, he
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
+    // WebKit only delivers frames of a canvas that is part of the page.
+    canvas.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;pointer-events:none'
+    document.body.append(canvas)
     const context = canvas.getContext('2d')
     const image = context.createImageData(width, height)
     let frame = 0
@@ -73,16 +76,18 @@ export function installCanvasCamera({ hotPixels, tracks, frames, width = 640, he
         }
       }
       context.putImageData(image, 0, 0)
+      stream?.getVideoTracks()[0].requestFrame?.()
       frame += 1
     }
+    let stream
     draw()
-    const stream = canvas.captureStream(10)
+    stream = canvas.captureStream(10)
     const timer = setInterval(draw, 100)
     const [track] = stream.getVideoTracks()
     // Canvas tracks get a random name each time; a camera keeps its own, and its calibration depends on it.
     Object.defineProperty(track, 'label', { value: 'Canvas camera' })
     const stop = track.stop.bind(track)
-    track.stop = () => { clearInterval(timer); stop() }
+    track.stop = () => { clearInterval(timer); canvas.remove(); stop() }
     return stream
   }
 }

@@ -69,10 +69,15 @@ async function journey(name, run) {
   } catch (error) {
     failed += 1
     console.log(`FAIL  ${name}\n${error.stack}`)
+    const text = await page.locator('main, #root').first().innerText().catch(() => '')
+    console.log(`Page shows:\n${text.slice(0, 1500)}`)
   }
 }
 
 let { context, page } = await open('quiet')
+if (canvasCamera) {
+  console.log(await page.evaluate(() => JSON.stringify({ secure: isSecureContext, media: typeof navigator.mediaDevices, agent: navigator.userAgent })))
+}
 
 await journey('1 sample → detail → Studio → Archive', async () => {
   await shot(page, '01-home')
