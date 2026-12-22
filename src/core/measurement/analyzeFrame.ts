@@ -14,7 +14,7 @@ import { HOT_OVERLAP_HIGH, measureHotPixelOverlap, type HotPixelLookup } from '.
 import { measureTrack } from './pcaTrack'
 import { measureBackground } from './threshold'
 
-export const PIXEL_ANALYSIS_VERSION = '0.3.0'
+export const PIXEL_ANALYSIS_VERSION = '0.3.1'
 
 const LUMINANCE_MAX = 255
 const NOISE_STD_NORMALIZER = 40

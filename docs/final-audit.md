@@ -1,6 +1,6 @@
 # Final audit (issues #42, #43, #44)
 
-State: version 0.3.0. Overall result: **pass**, except that nobody has run it on a physical phone yet.
+State: version 0.3.1. Overall result: **pass**, except that nobody has run it on a physical phone yet.
 
 Evidence is the automated tests (`npm test`), the browser journeys (`npm run e2e`) in Chromium and in WebKit on macOS, real dark frames from a Nikon Z 30, and reading the code and screens.
 
@@ -54,19 +54,45 @@ A unit test generates text for samples, empty, bright, calibrated, uncalibrated 
 
 ## 4. Real sensor noise
 
-Version 0.2.0 used a threshold of 6σ and passed every synthetic test. On real lens-cap frames it failed: brightened as an automatic gain would, a frame gave hundreds to tens of thousands of false candidates. Real frames are black-clipped, gamma-encoded and interpolated, so their noise reaches much further than Gaussian noise. Version 0.3.0 reads the reach of the noise from each frame.
+Version 0.2.0 used a threshold of 6σ and passed every synthetic test. On real lens-cap frames it failed: brightened as an automatic gain would, a frame gave hundreds to tens of thousands of false candidates. Real frames are black-clipped, gamma-encoded and interpolated, so their noise reaches much further than Gaussian noise. Since version 0.3.0 the app reads the reach of the noise from each frame. Version 0.3.1 made the cut stricter: 0.3.0 allowed one noise pixel in 100 frames, which is about 70 per hour of observing.
 
 Data: 23 lens-cap frames ([Nikon Z 30 dark frames](https://huggingface.co/datasets/khangly/z30-dark-frames), Khang Ly, CC BY 4.0), rendered at half and full size and at gains of 1, 8 and 32, in sections of 1280 × 720.
 
-| | 0.2.0 | 0.3.0 |
+| | 0.2.0 | 0.3.1 |
 |---|---|---|
-| Candidates per section, ISO 1000, 1/8 s, half size, gain 8 | about 17 | 1.3 |
-| Candidates per section, ISO 1000, 1/8 s, half size, gain 32 | about 170 | 0.8 |
-| Candidates per section, ISO 1000, 1/8 s, full size, gain 32 | about 1,670 | 2.9 |
+| Candidates per section, ISO 1000, 1/8 s, half size, gain 8 | about 17 | 1.0 |
+| Candidates per section, ISO 1000, 1/8 s, half size, gain 32 | about 170 | 0.5 |
+| Candidates per section, ISO 1000, 1/8 s, full size, gain 32 | about 1,670 | 1.6 |
 
-- **Sessions**: 1,296 comparisons of consecutive frames gave 196 candidates. 194 of them lie on pixels that also light up in other frames, which means hot pixels. Exposure rose from frame to frame here, so new hot pixels kept appearing; no calibration was applied.
-- **Tracks drawn into the real frames** (30 px long): at brightness 200 and above, 89–100% were found in every setting. At brightness 60 it ranged from 0% at the highest noise to 100% at the lowest. The app flags frames whose noise hides faint events.
+- **Sessions**: 1,296 comparisons of consecutive frames gave 144 candidates. 143 of them lie on pixels that also stand out in at least two other frames, which means hot pixels. Exposure rose from frame to frame here, so new hot pixels kept appearing; no calibration was applied.
+- **Tracks drawn into the real frames** (30 px long), share found at each brightness:
+
+| Setting (all exposures, 1/15 to 30 s) | 60 | 120 | 200 | 255 |
+|---|---|---|---|---|
+| Gain 1, both ISO values and sizes | 100% | 100% | 100% | 100% |
+| ISO 100, gain 8, full size | 72% | 100% | 100% | 100% |
+| ISO 1000, gain 8, half size | 42% | 89% | 100% | 100% |
+| ISO 1000, gain 8, full size | 2% | 91% | 91% | 100% |
+| ISO 100, gain 32, full size | 4% | 64% | 84% | 96% |
+| ISO 1000, gain 32, half size | 0% | 0% | 89% | 89% |
+| ISO 1000, gain 32, full size | 0% | 0% | 13% | 89% |
+
+  The stricter cut costs sensitivity in the noisiest settings. The app flags frames whose noise hides faint events.
 - **Calibration**: 40 different sections used as frames, at four settings and three gains, gave no wrongly masked pixel.
+
+### Video processing
+
+Phones and webcams reduce noise over time and compress their video. To imitate this, sections of the 1/8 s frames were put together as 80-frame recordings at 640 × 360, with hot pixels replaced by nearby noise, five fixed hot pixels added and 12 tracks drawn in. The recordings went through ffmpeg's temporal noise reduction (hqdn3d), H.264 at 2 Mbit/s, both together, and MJPEG.
+
+| Processing | False candidates in 3 × 80 frames | Tracks found at brightness 120 | at 200 |
+|---|---|---|---|
+| None | 0 | 24 of 36 | 36 of 36 |
+| Noise reduction | 0 | 24 of 36 | 36 of 36 |
+| H.264 | 0 | 36 of 36 | 36 of 36 |
+| Noise reduction and H.264 | 1 | 29 of 36 | 36 of 36 |
+| MJPEG | 8 (5 with calibration) | 36 of 36 | 36 of 36 |
+
+With MJPEG, which many USB webcams use, compression spreads a strong hot pixel over its 8 × 8 block, and that causes most of the false candidates. This is an imitation: the processing inside a phone is not public and may behave differently. The cut was chosen with the same frames that these numbers come from.
 
 Six small crops of these frames are part of the tests (`tests/fixtures/z30`).
 
@@ -79,6 +105,6 @@ Phones will be slower.
 
 ## Open points
 
-1. **Physical phones.** Phone cameras process video differently from a still camera: they reduce noise over time and compress. Observe for a few hours with a covered phone and compare the candidates.
+1. **Physical phones and other sensors.** All real noise here comes from one camera model, and phone processing was only imitated. Observe for a few hours with a covered phone and compare the candidates.
 2. **Safari on an iPhone.** The journeys pass in WebKit on macOS with a synthetic camera stream. The permission prompt, the real camera and the screen lock of an iPhone are not covered.
 3. **Evidence limits.** The floors for artifact risk are design choices and cannot be derived from this data.

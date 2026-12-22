@@ -108,7 +108,7 @@ ObservationStateVector（confidence, artifactRisk, particleLikelihood, caution �
 
 - **Background**: median and σ-clipped standard deviation of the frame.
 - **Detection**: a spot needs a pixel brighter than the frame's own noise is expected to reach, and at least 6σ and 16 levels above the background. It then grows into connected fainter pixels. Spots of one pixel are counted but are not candidates.
-- **Noise reach**: camera noise is not Gaussian, so the app reads the upper tail of the noise from each frame and extends it to the level that noise would pass in about one of 100 frames. If that level is high, the frame is flagged, because fainter events cannot be seen.
+- **Noise reach**: camera noise is not Gaussian, so the app reads the upper tail of the noise from each frame and extends it to the level that noise would pass in about one of 100,000 frames. If that level is high, the frame is flagged, because fainter events cannot be seen.
 - **Shape**: weighted principal axes give length and width in pixels, and a quadratic fit gives curvature. Features are scaled to 0–1 and the pixel values stay visible.
 - **Sessions**: a candidate must be absent in the previous sample. Static light, known bad pixels, places that flash repeatedly, whole-frame changes and frames that are not dark are set aside, and each reason is counted.
 - **Rarity**: the rank among at least 10 saved events measured by the same version. Below that it is shown as "not measured".

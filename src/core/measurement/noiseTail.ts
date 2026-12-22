@@ -3,7 +3,8 @@
 // Camera frames are black-clipped, gamma-encoded, interpolated and often amplified, so their noise is
 // far from Gaussian and "k sigma" says little about the brightest noise pixel. Instead the upper tail
 // is read from the frame: find the levels exceeded by 3000 and by 300 pixels, and extend that
-// exponential decay to the level that noise should exceed in one of a hundred frames.
+// exponential decay to where hardly any noise pixel is left. A session looks at thousands of frames per
+// hour, so "rare" has to mean rare per session, not per frame.
 //
 // An event is local, noise is everywhere. Counting per tile and leaving out the brightest quarter of
 // the tiles keeps an event from raising the very threshold that is meant to find it.
@@ -14,10 +15,11 @@ const TILES_DROPPED = 4
 const LEVELS = 256
 const UPPER_COUNT = 3000
 const LOWER_COUNT = 300
-const EXPECTED_FALSE_PIXELS = 0.01
+/** Noise pixels above the ceiling per frame: at two frames per second, less than one in ten hours */
+const EXPECTED_FALSE_PIXELS = 0.00001
 
 export type NoiseTail = {
-  /** Level that noise alone is expected to exceed in about 1 of 100 frames; can be above 255 */
+  /** Level that noise alone is expected to exceed in about 1 of 100,000 frames; can be above 255 */
   ceiling: number
   /** Level exceeded by about 300 noise pixels in this frame */
   shoulder: number
