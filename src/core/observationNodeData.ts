@@ -22,15 +22,15 @@ export type ObsNodeDef = {
 
 export const OBS_NODE_DICT: Record<string, { description: string; triggerHints: string[] }> = {
   linear_trace: {
-    description: 'A straight or nearly straight track – classic particle candidate.',
+    description: 'A straight or nearly straight bright shape.',
     triggerHints: ['high linearity', 'low curvature', 'significant length'],
   },
   scattered_path: {
-    description: 'A path showing multiple scattering – possible heavy particle or compound event.',
+    description: 'Much of the signal lies outside the main candidate. This can be noise or several separate events.',
     triggerHints: ['high scatter score', 'low linearity'],
   },
   clustered_flash: {
-    description: 'A tight cluster of activated pixels – could be delta ray, neutron scatter, or hot pixel group.',
+    description: 'A tight cluster of bright pixels. The shape alone cannot separate a sensor event from a hot-pixel group.',
     triggerHints: ['high cluster score', 'low length'],
   },
   hot_pixel_pattern: {
@@ -46,23 +46,23 @@ export const OBS_NODE_DICT: Record<string, { description: string; triggerHints: 
     triggerHints: ['very low noise score'],
   },
   unusual_event: {
-    description: 'Event characteristics are statistically unusual compared to baseline.',
+    description: 'The shape is unusual compared with the observations saved so far. Unusual does not mean significant.',
     triggerHints: ['high rarity score'],
   },
   possible_particle_candidate: {
     description: 'Features suggest a track-like candidate worth investigating further.',
-    triggerHints: ['high linearity', 'low noise', 'moderate-to-high rarity'],
+    triggerHints: ['high linearity', 'sufficient length', 'low noise'],
   },
   likely_sensor_artifact: {
     description: 'Multiple artifact indicators present – treat with strong skepticism.',
-    triggerHints: ['high noise', 'known hot pixel signature', 'low rarity'],
+    triggerHints: ['known hot pixels', 'recurring location', 'high noise'],
   },
   worth_recheck: {
     description: 'Ambiguous event that merits a second look or comparison with other frames.',
     triggerHints: ['moderate rarity', 'moderate noise', 'unclear geometry'],
   },
   cross_device_match_needed: {
-    description: 'Event should ideally be correlated with another device to confirm.',
+    description: 'A second device nearby would help to test whether this was more than a sensor effect.',
     triggerHints: ['high rarity', 'high particle likelihood'],
   },
   geometry_hint: {
@@ -70,7 +70,7 @@ export const OBS_NODE_DICT: Record<string, { description: string; triggerHints: 
     triggerHints: ['high linearity or curvature', 'meaningful length'],
   },
   multi_origin_possibility: {
-    description: 'Track may originate from multiple sources or interaction vertices.',
+    description: 'Several bright regions may belong to separate events.',
     triggerHints: ['high scatter', 'high cluster', 'complex geometry'],
   },
   simulation_recommended: {
@@ -82,7 +82,7 @@ export const OBS_NODE_DICT: Record<string, { description: string; triggerHints: 
     triggerHints: ['insufficient signal clarity'],
   },
   strong_signal: {
-    description: 'High brightness combined with clear geometry – strong raw signal.',
+    description: 'High contrast combined with clear geometry.',
     triggerHints: ['high brightness', 'high linearity', 'low noise'],
   },
   faint_trace: {
@@ -90,11 +90,11 @@ export const OBS_NODE_DICT: Record<string, { description: string; triggerHints: 
     triggerHints: ['low brightness', 'low-moderate noise'],
   },
   curved_track: {
-    description: 'Significantly curved track – suggests magnetic field interaction or decay.',
+    description: 'A clearly bent shape. In a thin sensor this is usually scattering or an artifact; it is a geometry hint only.',
     triggerHints: ['high curvature', 'low linearity', 'meaningful length'],
   },
   double_track_hint: {
-    description: 'Possible evidence of two overlapping tracks from a single interaction.',
+    description: 'A wide shape that could be two overlapping ones.',
     triggerHints: ['high width', 'moderate scatter', 'moderate cluster'],
   },
   archive_worthy: {
@@ -111,7 +111,7 @@ export const OBS_CORE_NODES: ObsNodeDef[] = [
   { id: 'thermal_noise_bias', label: 'thermal_noise_bias', category: 'artifact', description: OBS_NODE_DICT.thermal_noise_bias.description, triggerHints: OBS_NODE_DICT.thermal_noise_bias.triggerHints },
   { id: 'low_noise_context', label: 'low_noise_context', category: 'context', description: OBS_NODE_DICT.low_noise_context.description, triggerHints: OBS_NODE_DICT.low_noise_context.triggerHints },
   { id: 'unusual_event', label: 'unusual_event', category: 'signal', description: OBS_NODE_DICT.unusual_event.description, triggerHints: OBS_NODE_DICT.unusual_event.triggerHints },
-  { id: 'possible_particle_candidate', label: 'possible_particle_candidate', category: 'hypothesis', description: OBS_NODE_DICT.possible_particle_candidate.description, triggerHints: OBS_NODE_DICT.possible_particle_candidate.triggerHints },
+  { id: 'possible_particle_candidate', label: 'track_like_candidate', category: 'hypothesis', description: OBS_NODE_DICT.possible_particle_candidate.description, triggerHints: OBS_NODE_DICT.possible_particle_candidate.triggerHints },
   { id: 'likely_sensor_artifact', label: 'likely_sensor_artifact', category: 'artifact', description: OBS_NODE_DICT.likely_sensor_artifact.description, triggerHints: OBS_NODE_DICT.likely_sensor_artifact.triggerHints },
   { id: 'worth_recheck', label: 'worth_recheck', category: 'hypothesis', description: OBS_NODE_DICT.worth_recheck.description, triggerHints: OBS_NODE_DICT.worth_recheck.triggerHints },
   { id: 'cross_device_match_needed', label: 'cross_device_match_needed', category: 'hypothesis', description: OBS_NODE_DICT.cross_device_match_needed.description, triggerHints: OBS_NODE_DICT.cross_device_match_needed.triggerHints },
@@ -146,7 +146,7 @@ export const OBS_BINDING_RULES: Array<{ source: string; target: string; type: st
 export const OBS_PATTERN_RULES: Array<{ id: string; label: string; reqNodes: string[]; description: string }> = [
   {
     id: 'clean_particle_track',
-    label: 'Clean Particle Track',
+    label: 'Clean Track-like Candidate',
     reqNodes: ['linear_trace', 'possible_particle_candidate', 'low_noise_context'],
     description: 'Strong track-like candidate evidence under cleaner conditions.',
   },
@@ -172,7 +172,7 @@ export const OBS_PATTERN_RULES: Array<{ id: string; label: string; reqNodes: str
     id: 'complex_interaction',
     label: 'Complex Interaction',
     reqNodes: ['multi_origin_possibility', 'simulation_recommended'],
-    description: 'Complex candidate event that may involve multiple interaction sources.',
+    description: 'Several bright regions together with a track-like one.',
   },
   {
     id: 'recheck_candidate',

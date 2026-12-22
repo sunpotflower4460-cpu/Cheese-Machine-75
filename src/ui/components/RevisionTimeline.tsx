@@ -1,4 +1,5 @@
 import type { ObservationRevisionEntry } from '../../types/observation'
+import { REVIEW_LABELS } from '../../core/revision/review'
 import { Clock, Edit3, Search, Flag } from 'lucide-react'
 
 type RevisionTimelineProps = {
@@ -11,11 +12,17 @@ const TRIGGER_ICON: Record<ObservationRevisionEntry['trigger'], React.ReactNode>
   recheck_flag: <Flag size={12} className="text-amber-400" />,
 }
 
+const TRIGGER_LABEL: Record<ObservationRevisionEntry['trigger'], string> = {
+  manual: 'Note',
+  similar_found: 'Similar event found',
+  recheck_flag: 'Recheck suggested by the app',
+}
+
 export function RevisionTimeline({ entries }: RevisionTimelineProps) {
   if (entries.length === 0) {
     return (
       <div className="text-slate-500 text-sm text-center py-4">
-        No revisions yet.
+        No reviews yet.
       </div>
     )
   }
@@ -32,8 +39,8 @@ export function RevisionTimeline({ entries }: RevisionTimelineProps) {
           </div>
           <div className="pb-3 min-w-0">
             <div className="flex items-center gap-2 mb-1">
-              <span className="text-slate-400 text-xs capitalize">{entry.trigger.replace(/_/g, ' ')}</span>
-              <span className="text-slate-600 text-xs flex items-center gap-1">
+              <span className="text-slate-200 text-xs font-semibold">{entry.review ? REVIEW_LABELS[entry.review.label].label : TRIGGER_LABEL[entry.trigger]}</span>
+              <span className="text-slate-500 text-xs flex items-center gap-1">
                 <Clock size={10} />
                 {new Date(entry.timestamp).toLocaleString()}
               </span>

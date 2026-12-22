@@ -1,5 +1,5 @@
 // Sample/mock observation events for MVP testing
-// Replace with real camera events in future
+// Authored values and drawings — never real sensor data
 //
 // Test case types covered:
 //   sample-001: linear_candidate    — clean straight track, low noise
@@ -27,7 +27,7 @@ export const SAMPLE_OBSERVATION_EVENTS: ObservationInput[] = [
     rawImageUri: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzExMSIvPjxsaW5lIHgxPSIxMCIgeTE9IjUwIiB4Mj0iOTAiIHkyPSI0OCIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9zdmc+',
     sourceType: 'sample',
     measuredSource: 'sample-authored',
-    notes: 'Sample [linear_candidate]: linear particle track candidate',
+    notes: 'Sample [linear_candidate]: straight track-like shape',
   },
   {
     // Test case: artifact_like — hot pixel cluster suspect, high noise
@@ -47,7 +47,7 @@ export const SAMPLE_OBSERVATION_EVENTS: ObservationInput[] = [
     rawImageUri: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzExMSIvPjxwYXRoIGQ9Ik0xMCA3MCBRNTAgMjAgOTAgNjAiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iMiIgZmlsbD0ibm9uZSIvPjwvc3ZnPg==',
     sourceType: 'sample',
     measuredSource: 'sample-authored',
-    notes: 'Sample [scattered_candidate]: curved track – possibly magnetic field effect',
+    notes: 'Sample [scattered_candidate]: curved track-like shape',
   },
   {
     // Test case: uncertain_event — ambiguous signal, moderate scatter
@@ -67,6 +67,6 @@ export const SAMPLE_OBSERVATION_EVENTS: ObservationInput[] = [
     rawImageUri: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzExMSIvPjxsaW5lIHgxPSI4IiB5MT0iNTUiIHgyPSI5MiIgeTI9IjQ1IiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIuNSIvPjwvc3ZnPg==',
     sourceType: 'sample',
     measuredSource: 'sample-authored',
-    notes: 'Sample [strong_candidate]: strong particle track candidate – archive worthy',
+    notes: 'Sample [strong_candidate]: long, clean track-like shape',
   },
 ]

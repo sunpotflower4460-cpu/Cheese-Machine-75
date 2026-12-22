@@ -1,18 +1,23 @@
 import type { Route } from '../../App'
-import type { ObservationCrystal } from '../../types/observation'
+import { needsRecheck } from '../../core/revision/review'
+import type { ObservationCrystal, ObservationSession } from '../../types/observation'
 import { NavBar } from '../components/NavBar'
 import { EventCard } from '../components/EventCard'
+import { formatDuration } from '../formatDuration'
 import { Microscope, Eye, AlertTriangle, Atom } from 'lucide-react'
 
 type HomePageProps = {
   crystals: ObservationCrystal[]
+  sessions: ObservationSession[]
+  candidateCount: number
   navigate: (to: Route) => void
   navigateToEvent: (id: string) => void
 }
 
-export function HomePage({ crystals, navigate, navigateToEvent }: HomePageProps) {
+export function HomePage({ crystals, sessions, candidateCount, navigate, navigateToEvent }: HomePageProps) {
   const recent = crystals.slice(0, 3)
-  const recheckCount = crystals.filter((c) => c.recheckFlag).length
+  const recheckCount = crystals.filter(needsRecheck).length
+  const observedMs = sessions.reduce((sum, s) => sum + s.activeMs, 0)
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
@@ -28,7 +33,7 @@ export function HomePage({ crystals, navigate, navigateToEvent }: HomePageProps)
           </div>
           <h1 className="text-3xl font-bold text-white mb-2">Cheese Machine 75</h1>
           <p className="text-slate-400 text-base max-w-md mx-auto">
-            Observation, interpretation, and recording app for particle detection events. Built on Node-AI-Z.
+            Turn a covered camera into an observation notebook: record brief bright spots, rule out sensor artifacts, and review what is left. A candidate is never proof of a particle.
           </p>
         </div>
 
@@ -43,10 +48,8 @@ export function HomePage({ crystals, navigate, navigateToEvent }: HomePageProps)
             <p className="text-slate-400 text-xs mt-0.5">Need recheck</p>
           </div>
           <div className="bg-slate-800 border border-slate-700 rounded-lg p-3 text-center">
-            <p className="text-2xl font-bold text-green-400">
-              {crystals.filter((c) => c.tags.includes('particle-candidate')).length}
-            </p>
-            <p className="text-slate-400 text-xs mt-0.5">Candidates</p>
+            <p className="text-2xl font-bold text-white">{formatDuration(observedMs)}</p>
+            <p className="text-slate-400 text-xs mt-0.5">Observing time</p>
           </div>
         </div>
 
@@ -68,6 +71,15 @@ export function HomePage({ crystals, navigate, navigateToEvent }: HomePageProps)
           </button>
         </div>
 
+        {candidateCount > 0 && (
+          <button
+            onClick={() => navigate('/observe')}
+            className="w-full bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg p-3 mb-3 text-left text-slate-200 text-sm"
+          >
+            {candidateCount} candidate frame{candidateCount === 1 ? '' : 's'} from a session waiting for review.
+          </button>
+        )}
+
         {/* Recheck alert */}
         {recheckCount > 0 && (
           <button
@@ -76,7 +88,7 @@ export function HomePage({ crystals, navigate, navigateToEvent }: HomePageProps)
           >
             <AlertTriangle size={16} className="text-amber-400 shrink-0" />
             <span className="text-amber-200 text-sm">
-              {recheckCount} event{recheckCount !== 1 ? 's' : ''} flagged for recheck – review in Archive.
+              {recheckCount} event{recheckCount !== 1 ? 's' : ''} waiting for a recheck. Review in Archive.
             </span>
           </button>
         )}

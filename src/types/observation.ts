@@ -20,7 +20,10 @@ export type BrightnessStats = {
   std: number
   max: number
   min: number
-  threshold: number
+  threshold: number        // seed threshold: a component needs at least one pixel at or above this
+  growThreshold?: number   // lower threshold used to extend a seeded component into its faint tail
+  sigma?: number           // robust background sigma (sigma-clipped std, at least 1 level)
+  peakSnr?: number         // (max − median) / sigma
 }
 
 export type ForegroundPixel = {
@@ -34,8 +37,9 @@ export type ForegroundMask = {
   height: number
   threshold: number
   pixels: ForegroundPixel[]
-  count: number
+  count: number            // true number of foreground pixels, even when `pixels` is truncated
   ratio: number
+  truncated?: boolean      // true when `pixels` is a capped subset kept for display/storage
 }
 
 export type DetectedComponent = {
@@ -47,6 +51,12 @@ export type DetectedComponent = {
   maxLuminance: number
   meanLuminance: number
   totalLuminance: number
+  /** Sum of (luminance − background median): the signal actually attributable to this component */
+  totalSignal?: number
+  /** Signal-weighted fraction (0–1) of this component lying on known hot/unstable pixels. Absent = not evaluated. */
+  hotPixelOverlap?: number
+  /** True when `pixels` is a capped subset; geometry was still computed from every pixel. */
+  pixelsTruncated?: boolean
 }
 
 export type ConnectedComponents = {
@@ -54,6 +64,9 @@ export type ConnectedComponents = {
   acceptedComponents: DetectedComponent[]
   rejectedComponents: DetectedComponent[]
   filteredCount: number
+  /** True totals before the display/storage cap was applied */
+  totalAccepted?: number
+  totalRejected?: number
   minPixelCount: number
   connectivity: 4 | 8
   sortBy: 'pixelCount' | 'totalLuminance'
@@ -74,6 +87,8 @@ export type DetectedTrack = {
   linearity: number
   curvature: number
   confidence: number
+  /** Copied from the source component when a hot-pixel mask was applied. */
+  hotPixelOverlap?: number
 }
 
 export type ThresholdSignal = {
@@ -89,7 +104,7 @@ export type ObservationContext = {
   deviceId: string
   sessionId: string
   timestamp: string
-  exposureMs: number
+  exposureMs: number       // 0 = not reported by the capture source
   temperature?: number     // sensor temperature if available
   notes?: string
 }
@@ -156,6 +171,9 @@ export type DataQualityFlag =
   | 'good-dark-frame'
   | 'stable-device'
   | 'calibrated-session'
+  | 'no-candidate'
+  | 'many-isolated-pixels'
+  | 'recurring-location'
 
 export type QualityAssessment = {
   flags: DataQualityFlag[]
@@ -171,15 +189,17 @@ export type QualityAssessment = {
  * Detection algorithm identifier — which algorithm produced the Measured values.
  * - `authored-v1`         : human-authored sample values (no algorithm)
  * - `placeholder-v1`      : dimension-derived placeholder (Phase 0)
- * - `pixel-edge-v1`       : future: pixel edge-detection algorithm
+ * - `pixel-edge-v1`       : legacy id of the first pixel analysis (mean + 2σ threshold)
+ * - `pixel-threshold-v2`  : robust two-level threshold + connected components + PCA/curve fit
  * - `pixel-ml-v1`         : future: machine-learning pixel classifier
- * - `temporal-diff-v1`    : future: temporal-difference frame algorithm
+ * - `temporal-diff-v1`    : pixel-threshold-v2 gated by a frame-to-frame difference
  * - `external-agent-v1`   : future: external agent / API-supplied values
  */
 export type DetectionAlgorithmId =
   | 'authored-v1'
   | 'placeholder-v1'
   | 'pixel-edge-v1'
+  | 'pixel-threshold-v2'
   | 'pixel-ml-v1'
   | 'temporal-diff-v1'
   | 'external-agent-v1'
@@ -212,6 +232,95 @@ export type AnalysisProvenance = {
   warnings: string[]
 }
 
+/**
+ * How calibration related to one observation — recorded even when it was NOT applied,
+ * so calibrated and uncalibrated observations stay distinguishable forever.
+ */
+export type CalibrationUse = {
+  status: AnalysisProvenance['calibrationStatus']
+  baselineId?: string
+  deviceProfileId?: string
+  /** Plain-language reason for the status */
+  reason: string
+  frameCount?: number
+  hotPixelCount?: number
+  unstablePixelCount?: number
+}
+
+/**
+ * Evidence from comparing a frame with the preceding one. Derived data — never Raw.
+ */
+export type TemporalEvidence = {
+  /** 0 = the candidate was equally bright in the previous frame (static), 1 = it was not there at all */
+  transientScore: number
+  /** Mean luminance over the candidate's pixels: previous vs. current frame */
+  previousMean: number
+  currentMean: number
+  /** Time between the two frames */
+  frameGapMs: number
+  /** Fraction of the whole frame that changed — high values suggest light change or motion */
+  globalChangeRatio: number
+  /** How many OTHER times something flashed at this place during the session */
+  recurrenceCount: number
+}
+
+/** Dark-frame baseline for one device + resolution. Sparse: only suspicious pixels are listed. */
+export type MaskedPixel = {
+  x: number
+  y: number
+  /** Fraction of calibration frames in which this pixel was above threshold */
+  hitFrequency: number
+  mean: number
+  std: number
+}
+
+export type BackgroundModel = {
+  id: string
+  deviceId: string         // DeviceProfile.id
+  createdAt: string
+  frameWidth: number
+  frameHeight: number
+  frameCount: number
+  brightness: { mean: number; median: number; std: number }
+  hotPixelMask: MaskedPixel[]
+  unstablePixelMask: MaskedPixel[]
+}
+
+export type DeviceProfile = {
+  id: string
+  deviceLabel: string
+  userAgent: string
+  cameraLabel: string
+  cameraDeviceId?: string
+  sourceType: ObservationSourceType
+  firstSeenAt: string
+  lastCalibratedAt?: string
+  baselineIds: string[]    // newest last
+}
+
+export type ObservationSessionStatus = 'running' | 'paused' | 'completed' | 'interrupted'
+
+/** A longer observation run. It counts empty frames too: a null result is also a result. */
+export type ObservationSession = {
+  id: string
+  deviceId: string
+  baselineId?: string
+  startedAt: string
+  endedAt?: string
+  /** Observing time only — pauses are excluded */
+  activeMs: number
+  frameWidth: number
+  frameHeight: number
+  targetFps: number
+  analyzedFrameCount: number
+  candidateFrameCount: number
+  /** Why bright frames were not promoted to candidates */
+  rejectedCounts: { static: number; hotPixel: number; globalChange: number; recurring: number; notDark: number }
+  savedCrystalIds: string[]
+  detectionVersion: string
+  status: ObservationSessionStatus
+}
+
 /** Input to the observation pipeline — bundles Raw and the Measured features derived from it */
 export type ObservationInput = {
   eventId: string
@@ -223,6 +332,18 @@ export type ObservationInput = {
   notes?: string
   sourceType?: ObservationSourceType  // where did this input come from?
   measuredSource?: MeasuredSource     // how were the Measured features produced?
+  algorithmId?: DetectionAlgorithmId
+  analysisVersion?: string
+  /**
+   * Feature keys that could NOT be measured for this input. Their numeric value is a neutral filler:
+   * the UI must show "not measured" and the pipeline must not treat them as evidence.
+   */
+  unmeasuredFeatures?: Array<keyof EventFeatures>
+  calibration?: CalibrationUse
+  temporal?: TemporalEvidence
+  observationSessionId?: string
+  /** How many earlier observations the rarity score was ranked against (when measured) */
+  rarityBaselineCount?: number
 }
 
 /** Full result from the observation pipeline — Inferred layer (M4 → M6 outputs) */
@@ -295,6 +416,40 @@ export type GuideBundle = {
   cautionNotes: string[]   // explicit cautions / alternative interpretations
 }
 
+export type ReviewLabel =
+  | 'likely-artifact'
+  | 'interesting-unknown'
+  | 'candidate-worth-recheck'
+  | 'bad-data'
+  | 'needs-calibration'
+
+/** A human judgement added after the fact — Revised layer */
+export type UserReview = {
+  label: ReviewLabel
+  note?: string
+}
+
+/**
+ * What the archive says about events that look like this one. Context, never proof:
+ * it can raise caution or suggest a recheck, but it cannot raise confidence.
+ */
+export type SimilarContextStance =
+  | 'none'               // nothing comparable in the archive
+  | 'unresolved'         // similar events exist but nobody has judged them
+  | 'artifact-leaning'
+  | 'recheck-leaning'
+  | 'conflicting'
+
+export type SimilarContext = {
+  stance: SimilarContextStance
+  similarCount: number
+  reviewedCount: number
+  labelCounts: Partial<Record<ReviewLabel, number>>
+  crystalIds: string[]
+  /** Plain-language explanation of the stance */
+  reason: string
+}
+
 /** A revision/re-evaluation entry for an observation — Revised layer */
 export type ObservationRevisionEntry = {
   id: string
@@ -303,6 +458,7 @@ export type ObservationRevisionEntry = {
   note: string             // re-evaluation memo
   revisedGuide?: Partial<GuideBundle>
   trigger: 'manual' | 'similar_found' | 'recheck_flag'
+  review?: UserReview
 }
 
 /**
@@ -353,6 +509,8 @@ export type ObservationHomeCheck = {
   holdAsInteresting: boolean   // flag as interesting but not conclusive
   keepAsStrongCandidate: boolean // allow strong candidate claim
   reasons: string[]
+  /** True when a real pixel analysis found nothing above threshold */
+  noCandidate?: boolean
 }
 
 /**
@@ -411,10 +569,14 @@ export type ObservationCrystal = {
   homeCheck: ObservationHomeCheck
   /** Morphology candidate classification — Inferred layer. Cautious shape label only; not a physical origin claim. */
   morphologyCandidate: MorphologyCandidate
+  /** What similar archived events suggested at save time (snapshot; the live view is recomputed) */
+  similarContext?: SimilarContext
+  /** ObservationSession this crystal came from, if any */
+  observationSessionId?: string
   // ----- Revised 層 -----
   // Post-evaluation: revision history, memory links, recheck flags, later updates
   revisionHistory: ObservationRevisionEntry[]
-  memoryLinks: string[]        // ids of similar crystals
+  memoryLinks: string[]        // ids of similar crystals at save time
   recheckFlag: boolean
   tags: string[]
 }

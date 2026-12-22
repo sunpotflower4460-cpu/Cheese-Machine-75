@@ -4,23 +4,21 @@ import type { ObservationCrystal } from '../../types/observation'
 import { NavBar } from '../components/NavBar'
 import { ConfidenceBadge } from '../components/ConfidenceBadge'
 import { buildObservationViewModel } from '../../studio/buildObservationViewModel'
-import { runObservationPipeline } from '../../core/runObservationPipeline'
-import { buildGuideText } from '../../core/guide/buildGuideText'
-import { buildObservationHomeCheck } from '../../core/observation/buildObservationHomeCheck'
+import { interpretObservation } from '../../core/interpretObservation'
 import { getSampleEvent } from '../../core/observation/detectObservationEvent'
 import { Atom, Camera, ChevronDown, AlertTriangle, Upload } from 'lucide-react'
 import { MeasuredSourceBadge } from '../components/MeasuredSourceBadge'
+import { FeatureGrid } from '../components/FeatureGrid'
 import { AnalysisProvenanceCard } from '../components/AnalysisProvenanceCard'
 
 type StudioPageProps = {
-  crystal: ObservationCrystal | null
   crystals: ObservationCrystal[]
   navigate: (to: Route) => void
-  navigateToEvent: (id: string) => void
+  selectedId: string | null
+  onSelect: (id: string | null) => void
 }
 
-export function StudioPage({ crystal, crystals, navigate, navigateToEvent }: StudioPageProps) {
-  const [selectedId, setSelectedId] = useState<string>(crystal?.id ?? '')
+export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioPageProps) {
   const [focusedStep, setFocusedStep] = useState<'raw' | 'measured' | 'nodes' | 'state' | 'caution' | 'guide' | 'crystal'>('state')
   const rawRef = useRef<HTMLDivElement>(null)
   const measuredRef = useRef<HTMLDivElement>(null)
@@ -31,16 +29,12 @@ export function StudioPage({ crystal, crystals, navigate, navigateToEvent }: Stu
   const crystalRef = useRef<HTMLDivElement>(null)
 
   // Resolve which crystal to show, or fall back to running sample-001
-  const activeCrystal = selectedId ? crystals.find((c) => c.id === selectedId) ?? crystal : crystal
+  const activeCrystal = crystals.find((c) => c.id === selectedId) ?? null
 
   // If no crystal available, run a fresh pipeline on sample-001
   const sampleResult = (() => {
     if (!activeCrystal) {
-      const input = getSampleEvent(0)
-      const r = runObservationPipeline(input)
-      const g = buildGuideText(r)
-      const h = buildObservationHomeCheck(r)
-      return { result: r, guide: g, homeCheck: h }
+      return interpretObservation(getSampleEvent(0), [])
     }
     return {
       result: activeCrystal.pipelineResult,
@@ -52,7 +46,7 @@ export function StudioPage({ crystal, crystals, navigate, navigateToEvent }: Stu
   const vm = buildObservationViewModel(sampleResult.result, sampleResult.guide, sampleResult.homeCheck, activeCrystal ?? undefined)
 
   const focusedStepInfo = vm.mappingFlow.find((step) => step.id === focusedStep) ?? vm.mappingFlow.find((step) => step.id === 'state') ?? vm.mappingFlow[0]
-  const sourceType = activeCrystal?.sourceType
+  const sourceType = activeCrystal?.sourceType ?? 'sample'
   const isUploaded = sourceType === 'uploaded-image'
   const isCamera = sourceType === 'camera'
 
@@ -92,17 +86,15 @@ export function StudioPage({ crystal, crystals, navigate, navigateToEvent }: Stu
         {crystals.length > 0 && (
           <div className="relative mb-6">
             <select
-              value={selectedId}
-              onChange={(e) => {
-                setSelectedId(e.target.value)
-                if (e.target.value) navigateToEvent(e.target.value)
-              }}
+              aria-label="Event to inspect"
+              value={activeCrystal?.id ?? ''}
+              onChange={(e) => onSelect(e.target.value || null)}
               className="w-full appearance-none bg-slate-800 border border-slate-700 text-slate-300 text-sm px-3 py-2 rounded-lg pr-8"
             >
               <option value="">— Sample event (not saved) —</option>
               {crystals.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.pipelineResult.activatedNodes[0]?.label.replace(/_/g, ' ')} · {new Date(c.createdAt).toLocaleString()}
+                  {c.morphologyCandidate.label} · {new Date(c.createdAt).toLocaleString()}
                 </option>
               ))}
             </select>
@@ -143,12 +135,12 @@ export function StudioPage({ crystal, crystals, navigate, navigateToEvent }: Stu
               )}
             </div>
             <div className="flex gap-2">
-              <ConfidenceBadge value={parseFloat(vm.summaryCard.confidence) / 100} label="conf" size="md" />
+              <ConfidenceBadge value={parseFloat(vm.summaryCard.confidence) / 100} label="confidence" size="md" />
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2 text-xs">
             <div className="bg-slate-700/50 rounded p-2 text-center">
-              <p className="text-slate-400 mb-1">Particle</p>
+              <p className="text-slate-400 mb-1">Track-like shape</p>
               <p className="text-white font-mono">{vm.summaryCard.particleLikelihood}</p>
             </div>
             <div className="bg-slate-700/50 rounded p-2 text-center">
@@ -233,37 +225,7 @@ export function StudioPage({ crystal, crystals, navigate, navigateToEvent }: Stu
             </div>
           )}
 
-          {/* Feature descriptions helper */}
-          <div className="mb-3 bg-slate-800/60 border border-slate-700 rounded-md p-2">
-            <p className="text-slate-400 text-[11px] leading-relaxed">
-              <span className="font-semibold text-slate-300">Feature meanings:</span> linearity = straightness of track ·
-              scatterScore = degree of signal scatter · noiseScore = noise contamination ·
-              rarityScore = unusualness vs baseline · clusterScore = signal clustering density
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {vm.features.map((f) => {
-              const descriptions: Record<string, string> = {
-                brightness: 'Overall brightness',
-                length: 'Track length',
-                width: 'Track width',
-                linearity: 'Straightness',
-                curvature: 'Curvedness',
-                scatterScore: 'Scatter degree',
-                clusterScore: 'Cluster density',
-                rarityScore: 'Unusualness',
-                noiseScore: 'Noise level',
-              }
-              return (
-                <div key={f.key} className="bg-slate-800/60 border border-slate-700 rounded p-2">
-                  <p className="text-slate-400 text-[11px] uppercase tracking-wide">{f.label}</p>
-                  <p className="text-white font-mono text-sm">{f.value.toFixed(2)}</p>
-                  <p className="text-slate-600 text-[10px] mt-0.5">{descriptions[f.key] ?? f.label}</p>
-                </div>
-              )
-            })}
-          </div>
+          <FeatureGrid features={sampleResult.result.input.features} input={sampleResult.result.input} />
         </div>
 
         {/* Morphology Candidate — Inferred (classified from Measured features) */}
@@ -286,7 +248,7 @@ export function StudioPage({ crystal, crystals, navigate, navigateToEvent }: Stu
           </div>
           <div className="bg-amber-900/20 border border-amber-800/30 rounded p-2 space-y-1">
             {vm.morphologyCandidate.cautionNotes.map((n, i) => (
-              <p key={i} className="text-amber-300 text-[11px]">⚠ {n}</p>
+              <p key={i} className="text-amber-300 text-[11px]">{n}</p>
             ))}
           </div>
         </div>
@@ -374,16 +336,6 @@ export function StudioPage({ crystal, crystals, navigate, navigateToEvent }: Stu
             ))}
           </div>
 
-          {/* Feature → State hints */}
-          <div className="mt-3 bg-slate-800/60 border border-slate-700 rounded-md p-2">
-            <p className="text-slate-500 text-[10px] font-semibold mb-1">Common feature → state relationships:</p>
-            <ul className="text-slate-500 text-[10px] space-y-0.5">
-              <li>• linearity → confidence, geometryClarity</li>
-              <li>• noiseScore → artifactRisk, caution</li>
-              <li>• rarityScore → raritySignal, claimStrength</li>
-              <li>• clusterScore → particleLikelihood</li>
-            </ul>
-          </div>
         </div>
 
         {/* Internal process log */}
@@ -449,7 +401,7 @@ export function StudioPage({ crystal, crystals, navigate, navigateToEvent }: Stu
               <p>Tags: {activeCrystal.tags.length > 0 ? activeCrystal.tags.join(', ') : 'None'}</p>
             </div>
           ) : (
-            <p className="text-slate-500 text-sm">Not saved yet — run the sample event or save a crystal to populate this layer.</p>
+            <p className="text-slate-500 text-sm">This is the built-in sample. Save a crystal to fill this layer.</p>
           )}
         </div>
 

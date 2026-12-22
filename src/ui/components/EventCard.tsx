@@ -1,5 +1,6 @@
 import type { ObservationCrystal } from '../../types/observation'
-import { ConfidenceBadge } from './ConfidenceBadge'
+import { latestReview } from '../../core/memory/similarCrystals'
+import { needsRecheck, REVIEW_LABELS } from '../../core/revision/review'
 import { AlertTriangle, Camera, Tag, Upload } from 'lucide-react'
 
 type EventCardProps = {
@@ -9,7 +10,7 @@ type EventCardProps = {
 
 export function EventCard({ crystal, onClick }: EventCardProps) {
   const sv = crystal.pipelineResult.stateVector
-  const topNode = crystal.pipelineResult.activatedNodes[0]
+  const review = latestReview(crystal)
   const topPattern = crystal.pipelineResult.liftedPatterns[0]
   const date = new Date(crystal.createdAt).toLocaleString()
   const isUploaded = crystal.sourceType === 'uploaded-image'
@@ -18,16 +19,16 @@ export function EventCard({ crystal, onClick }: EventCardProps) {
   return (
     <button
       onClick={onClick}
-      className="w-full text-left bg-slate-800 hover:bg-slate-750 border border-slate-700 hover:border-slate-500 rounded-lg p-4 transition-colors"
+      className="w-full text-left bg-slate-800 hover:bg-slate-700/60 border border-slate-700 hover:border-slate-500 rounded-lg p-4 transition-colors"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
             <span className="text-white font-medium text-sm truncate">
-              {topNode ? topNode.label.replace(/_/g, ' ') : 'Unknown event'}
+              {crystal.morphologyCandidate.label}
             </span>
-            {crystal.recheckFlag && (
-              <AlertTriangle size={13} className="text-amber-400 shrink-0" />
+            {needsRecheck(crystal) && (
+              <AlertTriangle size={13} className="text-amber-400 shrink-0" aria-label="Needs recheck" />
             )}
             {isUploaded && (
               <span className="flex items-center gap-0.5 bg-blue-900/40 text-blue-300 border border-blue-700/40 text-[10px] px-1.5 py-0.5 rounded shrink-0">
@@ -53,11 +54,11 @@ export function EventCard({ crystal, onClick }: EventCardProps) {
               </span>
             ))}
           </div>
-          <p className="text-slate-500 text-xs">{date}</p>
+          <p className="text-slate-400 text-xs">{date}{review && ` · Reviewed: ${REVIEW_LABELS[review.label].label}`}</p>
         </div>
         <div className="shrink-0 flex flex-col items-end gap-1">
-          <ConfidenceBadge value={sv.confidence} label="conf" />
-          <ConfidenceBadge value={1 - sv.artifactRisk} label="signal" />
+          <span className="text-slate-400 text-xs">artifact risk <span className="font-mono text-slate-200">{Math.round(sv.artifactRisk * 100)}%</span></span>
+          <span className="text-slate-400 text-xs">confidence <span className="font-mono text-slate-200">{Math.round(sv.confidence * 100)}%</span></span>
         </div>
       </div>
     </button>

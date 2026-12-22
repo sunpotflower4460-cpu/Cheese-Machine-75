@@ -1,5 +1,8 @@
 import { useState } from 'react'
-import type { DetectedTrack, ForegroundPixel, OverlayHypothesis, ThresholdSignal } from '../../types/observation'
+import { Maximize2, ZoomIn } from 'lucide-react'
+import { measuredTrackPoints } from '../../core/simulation/buildOverlayHypothesis'
+import { HOT_OVERLAP_HIGH } from '../../core/measurement/hotPixels'
+import type { ForegroundPixel, OverlayHypothesis, ThresholdSignal } from '../../types/observation'
 
 type OverlayCanvasProps = {
   rawImageUri?: string
@@ -17,6 +20,7 @@ type OverlayLayerKey =
   | 'predicted-track'
   | 'simulated-track'
   | 'rejected-pixels'
+  | 'hot-pixels'
 
 type OverlayLayerMeta = {
   label: string
@@ -32,6 +36,7 @@ const DEFAULT_LAYER_VISIBILITY: Record<OverlayLayerKey, boolean> = {
   'predicted-track': true,
   'simulated-track': true,
   'rejected-pixels': true,
+  'hot-pixels': true,
 }
 
 const LAYER_META: Record<OverlayLayerKey, OverlayLayerMeta> = {
@@ -41,8 +46,16 @@ const LAYER_META: Record<OverlayLayerKey, OverlayLayerMeta> = {
   'predicted-track': { label: 'Predicted track', origin: 'Inferred', color: '#60a5fa', dashArray: '5 2' },
   'simulated-track': { label: 'Simulated track', origin: 'Simulated', color: '#f59e0b', dashArray: '2 2' },
   'rejected-pixels': { label: 'Rejected pixels', origin: 'Rejected', color: '#f87171' },
+  'hot-pixels': { label: 'Known hot pixels', origin: 'Rejected', color: '#e879f9' },
 }
 
+/** Smallest region shown when zoomed in, so a 3 px dot is not blown up beyond recognition */
+const MIN_ZOOM_SPAN_PX = 24
+
+/**
+ * Raw image and overlays share one SVG coordinate system whose unit is one image pixel.
+ * They therefore cannot drift apart, whatever the aspect ratio or zoom.
+ */
 export function OverlayCanvas({
   rawImageUri,
   hypotheses,
@@ -51,69 +64,72 @@ export function OverlayCanvas({
   width = 300,
   height = 200,
 }: OverlayCanvasProps) {
-  const vb = `0 0 100 100`
   const [layerVisibility, setLayerVisibility] = useState<Record<OverlayLayerKey, boolean>>(DEFAULT_LAYER_VISIBILITY)
-  const measurementWidth = Math.max(1, thresholdSignal?.foreground.width ?? 1)
-  const measurementHeight = Math.max(1, thresholdSignal?.foreground.height ?? 1)
-  const pixelWidth = 100 / measurementWidth
-  const pixelHeight = 100 / measurementHeight
-  const brightPixels = thresholdSignal?.foreground.pixels ?? []
+  const [zoomed, setZoomed] = useState(false)
+  const hasMeasuredFrame = (thresholdSignal?.foreground.width ?? 1) > 1
+  // Without pixel analysis (samples) the overlay hypotheses live on a 100 × 100 canvas.
+  const frameWidth = hasMeasuredFrame ? thresholdSignal!.foreground.width : 100
+  const frameHeight = hasMeasuredFrame ? thresholdSignal!.foreground.height : 100
+
   const components = thresholdSignal?.components?.acceptedComponents ?? []
-  const rejectedPixels = (thresholdSignal?.components?.rejectedComponents ?? []).flatMap((component) => component.pixels)
-  const measuredTracks = thresholdSignal?.detectedTracks ?? []
-  // Only show measured hypotheses that carry a genuine 'measured' origin.
-  // Placeholder-origin hypotheses are not shown — no fake measured lines.
-  const measuredTrackHypotheses = measuredTracks.length > 0
-    ? []
-    : hypotheses.filter((h) => h.kind === 'measured' && h.origin === 'measured')
+  const rejectedComponents = thresholdSignal?.components?.rejectedComponents ?? []
+  const isHot = (overlap?: number) => (overlap ?? 0) >= HOT_OVERLAP_HIGH
+  const hotPixels = [...components, ...rejectedComponents].filter((c) => isHot(c.hotPixelOverlap)).flatMap((c) => c.pixels)
+  const rejectedPixels = rejectedComponents.filter((c) => !isHot(c.hotPixelOverlap)).flatMap((c) => c.pixels)
+  const cleanComponents = components.filter((c) => !isHot(c.hotPixelOverlap))
+  const brightPixels = cleanComponents.flatMap((c) => c.pixels)
+  const measuredTracks = (thresholdSignal?.detectedTracks ?? []).filter((t) => !isHot(t.hotPixelOverlap))
   const predictedTrackHypotheses = hypotheses.filter((h) => h.kind === 'predicted')
   const simulatedTrackHypotheses = hypotheses.filter((h) => h.kind === 'simulated')
   const availableLayers = (Object.keys(LAYER_META) as OverlayLayerKey[]).filter((key) => {
     switch (key) {
-      case 'bright-pixels':
-        return brightPixels.length > 0
-      case 'components':
-        return components.length > 0
-      case 'measured-track':
-        return measuredTracks.length > 0 || measuredTrackHypotheses.length > 0
-      case 'predicted-track':
-        return predictedTrackHypotheses.length > 0
-      case 'simulated-track':
-        return simulatedTrackHypotheses.length > 0
-      case 'rejected-pixels':
-        return rejectedPixels.length > 0
+      case 'bright-pixels': return brightPixels.length > 0
+      case 'components': return cleanComponents.length > 0
+      case 'measured-track': return measuredTracks.length > 0
+      case 'predicted-track': return predictedTrackHypotheses.length > 0
+      case 'simulated-track': return simulatedTrackHypotheses.length > 0
+      case 'rejected-pixels': return rejectedPixels.length > 0
+      case 'hot-pixels': return hotPixels.length > 0
     }
   })
 
-  const pointsToPolyline = (pts: Array<{ x: number; y: number }>) =>
-    pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+  const target = components[0] ?? rejectedComponents[0]
+  const view = zoomed && target
+    ? zoomBox(target.boundingBox, width / height)
+    : { x: 0, y: 0, width: frameWidth, height: frameHeight }
+  // Screen size of one viewBox unit, used to keep lines and markers visible at any scale
+  const scale = Math.min(width / view.width, height / view.height)
+  const minMarker = 1.5 / scale
 
-  const scaleToOverlayX = (value: number) => (value / Math.max(1, measurementWidth)) * 100
-  const scaleToOverlayY = (value: number) => (value / Math.max(1, measurementHeight)) * 100
+  const toPolyline = (pts: Array<{ x: number; y: number }>) => pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')
+  const fromPercent = (p: { x: number; y: number }) => ({ x: (p.x / 100) * frameWidth, y: (p.y / 100) * frameHeight })
+  const pixelCentre = (p: { x: number; y: number }) => ({ x: p.x + 0.5, y: p.y + 0.5 })
 
-  const renderPixel = (prefix: string, pixel: ForegroundPixel, fill: string, opacity: number) => (
-    <rect
-      key={`${prefix}-${pixel.x}-${pixel.y}`}
-      x={scaleToOverlayX(pixel.x)}
-      y={scaleToOverlayY(pixel.y)}
-      width={Math.max(0.8, pixelWidth)}
-      height={Math.max(0.8, pixelHeight)}
-      fill={fill}
-      fillOpacity={opacity}
-    />
-  )
+  const renderPixels = (prefix: string, pixels: ForegroundPixel[], fill: string, opacity: number) => {
+    const size = Math.max(1, minMarker)
+    return pixels.map((pixel) => (
+      <rect
+        key={`${prefix}-${pixel.x}-${pixel.y}`}
+        x={pixel.x + 0.5 - size / 2}
+        y={pixel.y + 0.5 - size / 2}
+        width={size}
+        height={size}
+        fill={fill}
+        fillOpacity={opacity}
+      />
+    ))
+  }
 
-  const renderTrack = (track: DetectedTrack) => (
+  const renderHypothesis = (hypothesis: OverlayHypothesis, layer: 'predicted-track' | 'simulated-track') => (
     <polyline
-      key={track.id}
-      points={pointsToPolyline([
-        scalePointToOverlay(track.principalAxis.start, measurementWidth, measurementHeight),
-        scalePointToOverlay(track.principalAxis.end, measurementWidth, measurementHeight),
-      ])}
+      key={hypothesis.id}
+      points={toPolyline(hypothesis.points.map(fromPercent))}
       fill="none"
-      stroke={LAYER_META['measured-track'].color}
-      strokeWidth="1.8"
-      strokeOpacity={Math.max(0.45, track.confidence)}
+      stroke={LAYER_META[layer].color}
+      strokeWidth="1.5"
+      vectorEffect="non-scaling-stroke"
+      strokeOpacity={Math.max(0.35, hypothesis.confidence)}
+      strokeDasharray={LAYER_META[layer].dashArray}
       strokeLinecap="round"
     />
   )
@@ -129,84 +145,78 @@ export function OverlayCanvas({
         style={{ width, height }}
       >
         {rawImageUri ? (
-          <img
-            src={rawImageUri}
-            alt="Raw event"
-            className="absolute inset-0 w-full h-full object-cover"
-            style={{ imageRendering: 'pixelated' }}
-          />
+          <svg
+            className="absolute inset-0"
+            width={width}
+            height={height}
+            viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label="Raw event image"
+          >
+            <image
+              href={rawImageUri}
+              x={0}
+              y={0}
+              width={frameWidth}
+              height={frameHeight}
+              preserveAspectRatio={hasMeasuredFrame ? 'none' : 'xMidYMid meet'}
+              style={{ imageRendering: 'pixelated' }}
+            />
+            {showOverlay && (
+              <g>
+                {layerVisibility['bright-pixels'] && renderPixels('bright', brightPixels, LAYER_META['bright-pixels'].color, 0.35)}
+                {layerVisibility['rejected-pixels'] && renderPixels('rejected', rejectedPixels, LAYER_META['rejected-pixels'].color, 0.8)}
+                {layerVisibility['hot-pixels'] && renderPixels('hot', hotPixels, LAYER_META['hot-pixels'].color, 0.8)}
+                {layerVisibility.components && cleanComponents.map((component) => {
+                  const pad = 2 / scale
+                  const { x, y, width: w, height: h } = component.boundingBox
+                  return (
+                    <rect
+                      key={component.id}
+                      x={x - pad}
+                      y={y - pad}
+                      width={w + 2 * pad}
+                      height={h + 2 * pad}
+                      fill="none"
+                      stroke={LAYER_META.components.color}
+                      strokeWidth="1"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )
+                })}
+                {layerVisibility['measured-track'] && measuredTracks.map((track) => (
+                  <polyline
+                    key={track.id}
+                    points={toPolyline(measuredTrackPoints(track).map(pixelCentre))}
+                    fill="none"
+                    stroke={LAYER_META['measured-track'].color}
+                    strokeWidth="2"
+                    vectorEffect="non-scaling-stroke"
+                    strokeOpacity={Math.max(0.45, track.confidence)}
+                    strokeLinecap="round"
+                  />
+                ))}
+                {layerVisibility['predicted-track'] && predictedTrackHypotheses.map((h) => renderHypothesis(h, 'predicted-track'))}
+                {layerVisibility['simulated-track'] && simulatedTrackHypotheses.map((h) => renderHypothesis(h, 'simulated-track'))}
+              </g>
+            )}
+          </svg>
         ) : (
           <div className="absolute inset-0 flex items-center justify-center">
             <span className="text-slate-600 text-xs">No image</span>
           </div>
         )}
 
-        {showOverlay && (
-          <svg
-            className="absolute inset-0"
-            width={width}
-            height={height}
-            viewBox={vb}
-            preserveAspectRatio="none"
+        {rawImageUri && target && (
+          <button
+            type="button"
+            onClick={() => setZoomed((v) => !v)}
+            className="absolute bottom-1 right-1 flex items-center gap-1 rounded bg-slate-900/85 border border-slate-600 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
           >
-            {layerVisibility['bright-pixels'] && brightPixels.map((pixel) => renderPixel('bright', pixel, '#f8fafc', 0.5))}
-
-            {layerVisibility['rejected-pixels'] && rejectedPixels.map((pixel) => renderPixel('rejected', pixel, '#f87171', 0.8))}
-
-            {layerVisibility.components && components.map((component) => (
-              <rect
-                key={component.id}
-                x={scaleToOverlayX(component.boundingBox.x)}
-                y={scaleToOverlayY(component.boundingBox.y)}
-                width={Math.max(pixelWidth, (component.boundingBox.width / measurementWidth) * 100)}
-                height={Math.max(pixelHeight, (component.boundingBox.height / measurementHeight) * 100)}
-                fill="none"
-                stroke={LAYER_META.components.color}
-                strokeWidth="1.2"
-                strokeOpacity="0.95"
-              />
-            ))}
-
-            {layerVisibility['measured-track'] && measuredTracks.map((track) => renderTrack(track))}
-
-            {layerVisibility['measured-track'] && measuredTrackHypotheses.map((hypothesis) => (
-              <polyline
-                key={hypothesis.id}
-                points={pointsToPolyline(hypothesis.points)}
-                fill="none"
-                stroke={hypothesis.color ?? LAYER_META['measured-track'].color}
-                strokeWidth="1.8"
-                strokeOpacity={Math.max(0.45, hypothesis.confidence)}
-                strokeLinecap="round"
-              />
-            ))}
-
-            {layerVisibility['predicted-track'] && predictedTrackHypotheses.map((hypothesis) => (
-              <polyline
-                key={hypothesis.id}
-                points={pointsToPolyline(hypothesis.points)}
-                fill="none"
-                stroke={hypothesis.color ?? LAYER_META['predicted-track'].color}
-                strokeWidth="1.5"
-                strokeOpacity={Math.max(0.35, hypothesis.confidence)}
-                strokeDasharray={LAYER_META['predicted-track'].dashArray}
-                strokeLinecap="round"
-              />
-            ))}
-
-            {layerVisibility['simulated-track'] && simulatedTrackHypotheses.map((hypothesis) => (
-              <polyline
-                key={hypothesis.id}
-                points={pointsToPolyline(hypothesis.points)}
-                fill="none"
-                stroke={hypothesis.color ?? LAYER_META['simulated-track'].color}
-                strokeWidth="1.5"
-                strokeOpacity={Math.max(0.35, hypothesis.confidence)}
-                strokeDasharray={LAYER_META['simulated-track'].dashArray}
-                strokeLinecap="round"
-              />
-            ))}
-          </svg>
+            {zoomed ? <Maximize2 size={11} /> : <ZoomIn size={11} />}
+            {zoomed ? 'Whole frame' : 'Zoom to candidate'}
+          </button>
         )}
       </div>
 
@@ -251,13 +261,9 @@ export function OverlayCanvas({
   )
 }
 
-function scalePointToOverlay(
-  point: { x: number; y: number },
-  width: number,
-  height: number,
-): { x: number; y: number } {
-  return {
-    x: (point.x / Math.max(1, width - 1)) * 100,
-    y: (point.y / Math.max(1, height - 1)) * 100,
-  }
+/** Padded view around a box, widened to the panel's aspect ratio */
+function zoomBox(box: { x: number; y: number; width: number; height: number }, aspect: number) {
+  const span = Math.max(MIN_ZOOM_SPAN_PX, box.width * 1.8, box.height * 1.8 * aspect)
+  const height = span / aspect
+  return { x: box.x + box.width / 2 - span / 2, y: box.y + box.height / 2 - height / 2, width: span, height }
 }

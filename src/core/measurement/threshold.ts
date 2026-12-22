@@ -1,71 +1,83 @@
+// Background statistics and the two-level detection threshold.
+//
+// The frame is modelled as "mostly dark background + a few bright pixels", so the background is
+// described with the median and a sigma-clipped standard deviation. Unlike mean/std these are not
+// dragged upward by the very event we are looking for, and a fixed k·sigma cut gives a predictable
+// false-pixel rate (for Gaussian noise, 6 sigma ≈ 0.001 per megapixel; mean + 2·std ≈ 23,000).
+// A session looks at thousands of megapixels per hour, so the seed cut has to be this strict;
+// the lower grow cut then recovers the faint parts of whatever was seeded.
+
+import type { BrightnessStats } from '../../types/observation'
+
 const LUMINANCE_MAX = 255
-const DEFAULT_STD_MULTIPLIER = 2
-const MIN_FOREGROUND_THRESHOLD = 16
+/** Histogram resolution: 1/16 of a luminance level */
+const BINS_PER_LEVEL = 16
+const BIN_COUNT = (LUMINANCE_MAX + 1) * BINS_PER_LEVEL
 
-export type BrightnessStats = {
-  mean: number
-  median: number
-  std: number
-  max: number
-  min: number
-  threshold: number
+export const SEED_SIGMA = 6
+export const GROW_SIGMA = 3
+/** 8-bit frames are often perfectly flat (MAD = 0); these floors stop ±1-level jitter from counting. */
+export const MIN_SEED_ABOVE_BACKGROUND = 16
+export const MIN_GROW_ABOVE_BACKGROUND = 8
+const MIN_SIGMA = 1
+
+const round4 = (value: number): number => Number(value.toFixed(4))
+
+function medianFromHistogram(histogram: Uint32Array, count: number): number {
+  const target = Math.floor((count - 1) / 2)
+  let cumulative = 0
+  for (let bin = 0; bin < histogram.length; bin += 1) {
+    cumulative += histogram[bin]
+    if (cumulative > target) return bin / BINS_PER_LEVEL
+  }
+  return 0
 }
 
-export type ForegroundPixel = {
-  x: number
-  y: number
-  luminance: number
-}
-
-export type ForegroundMask = {
-  width: number
-  height: number
-  threshold: number
-  pixels: ForegroundPixel[]
-  count: number
-  ratio: number
-}
-
-export type ThresholdOptions = {
-  stdMultiplier?: number
-  minThreshold?: number
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
-}
-
-function round4(value: number): number {
-  return Number(value.toFixed(4))
-}
-
-export function computeBrightnessStats(
-  luminance: Float32Array,
-  options: ThresholdOptions = {},
-): BrightnessStats {
-  if (luminance.length === 0) {
-    return { mean: 0, median: 0, std: 0, max: 0, min: 0, threshold: MIN_FOREGROUND_THRESHOLD }
+export function computeBrightnessStats(luminance: Float32Array): Required<BrightnessStats> {
+  const count = luminance.length
+  if (count === 0) {
+    return {
+      mean: 0, median: 0, std: 0, max: 0, min: 0, sigma: MIN_SIGMA, peakSnr: 0,
+      threshold: MIN_SEED_ABOVE_BACKGROUND, growThreshold: MIN_GROW_ABOVE_BACKGROUND,
+    }
   }
 
-  const sorted = Array.from(luminance).sort((a, b) => a - b)
-  const min = sorted[0]
-  const max = sorted[sorted.length - 1]
-  const sum = sorted.reduce((acc, value) => acc + value, 0)
-  const mean = sum / sorted.length
-  const mid = Math.floor(sorted.length / 2)
-  const median = sorted.length % 2 === 0
-    ? (sorted[mid - 1] + sorted[mid]) / 2
-    : sorted[mid]
+  const histogram = new Uint32Array(BIN_COUNT)
+  let min = Number.POSITIVE_INFINITY
+  let max = Number.NEGATIVE_INFINITY
+  let sum = 0
+  let sumSquares = 0
+  for (let i = 0; i < count; i += 1) {
+    const value = luminance[i]
+    if (value < min) min = value
+    if (value > max) max = value
+    sum += value
+    sumSquares += value * value
+    histogram[Math.min(BIN_COUNT - 1, Math.max(0, Math.round(value * BINS_PER_LEVEL)))] += 1
+  }
 
-  const variance = sorted.reduce((acc, value) => {
-    const diff = value - mean
-    return acc + (diff * diff)
-  }, 0) / sorted.length
-  const std = Math.sqrt(variance)
+  const mean = sum / count
+  const std = Math.sqrt(Math.max(0, (sumSquares / count) - (mean * mean)))
+  const median = medianFromHistogram(histogram, count)
 
-  const stdMultiplier = options.stdMultiplier ?? DEFAULT_STD_MULTIPLIER
-  const minThreshold = options.minThreshold ?? MIN_FOREGROUND_THRESHOLD
-  const threshold = clamp(mean + (stdMultiplier * std), minThreshold, LUMINANCE_MAX)
+  const medianBin = Math.round(median * BINS_PER_LEVEL)
+  const deviations = new Uint32Array(BIN_COUNT)
+  for (let bin = 0; bin < BIN_COUNT; bin += 1) deviations[Math.abs(bin - medianBin)] += histogram[bin]
+  const mad = medianFromHistogram(deviations, count)
+
+  // The MAD of 8-bit data moves in whole levels and can underestimate sigma by >10 %.
+  // It is only used to clip outliers; sigma itself is the std of what remains.
+  const clipBin = Math.ceil(4 * Math.max(MIN_SIGMA, 1.4826 * mad) * BINS_PER_LEVEL)
+  let clippedCount = 0
+  let clippedSquares = 0
+  for (let bin = 0; bin <= Math.min(clipBin, BIN_COUNT - 1); bin += 1) {
+    clippedCount += deviations[bin]
+    clippedSquares += deviations[bin] * ((bin / BINS_PER_LEVEL) ** 2)
+  }
+  const sigma = Math.max(MIN_SIGMA, Math.sqrt(clippedSquares / Math.max(1, clippedCount)))
+
+  const threshold = Math.min(LUMINANCE_MAX, median + Math.max(MIN_SEED_ABOVE_BACKGROUND, SEED_SIGMA * sigma))
+  const growThreshold = Math.min(threshold, median + Math.max(MIN_GROW_ABOVE_BACKGROUND, GROW_SIGMA * sigma))
 
   return {
     mean: round4(mean),
@@ -73,42 +85,9 @@ export function computeBrightnessStats(
     std: round4(std),
     max: round4(max),
     min: round4(min),
+    sigma: round4(sigma),
+    peakSnr: round4((max - median) / sigma),
     threshold: round4(threshold),
-  }
-}
-
-export function extractForegroundMask(
-  luminance: Float32Array,
-  width: number,
-  height: number,
-  stats: BrightnessStats,
-): ForegroundMask {
-  const expectedPixelCount = width * height
-  if (luminance.length !== expectedPixelCount) {
-    throw new Error(`Luminance pixel count (${luminance.length}) does not match dimensions (${expectedPixelCount}).`)
-  }
-
-  const pixels: ForegroundPixel[] = []
-  for (let index = 0; index < luminance.length; index += 1) {
-    const value = luminance[index]
-    if (value < stats.threshold) continue
-
-    pixels.push({
-      x: index % width,
-      y: Math.floor(index / width),
-      luminance: round4(value),
-    })
-  }
-
-  const count = pixels.length
-  const ratio = expectedPixelCount === 0 ? 0 : count / expectedPixelCount
-
-  return {
-    width,
-    height,
-    threshold: stats.threshold,
-    pixels,
-    count,
-    ratio: round4(ratio),
+    growThreshold: round4(growThreshold),
   }
 }

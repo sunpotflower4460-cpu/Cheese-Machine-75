@@ -17,6 +17,7 @@ import { OBS_BINDING_RULES, OBS_CORE_NODES, OBS_PATTERN_RULES } from './observat
 import { buildObservationStateVector } from './observation/buildObservationStateVector'
 import { assessDataQuality } from './observation/assessDataQuality'
 import type {
+  DataQualityFlag,
   EventFeatures,
   ObservationBinding,
   ObservationInput,
@@ -34,13 +35,19 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * 該当する観測ノードを発火させる。
  * どの測定値がどのノード発火につながるかは、各 activate() 呼び出しのコメントで追える。
  */
-function retrieveObsNodes(features: EventFeatures): {
+function retrieveObsNodes(features: EventFeatures, unmeasured: Array<keyof EventFeatures>, qualityFlags: DataQualityFlag[]): {
   activatedNodes: ObservationNode[]
   suppressedNodes: SuppressedObservationNode[]
   debugNotes: string[]
 } {
   const nodes: ObservationNode[] = []
   const debug: string[] = []
+  // An unmeasured feature carries a neutral filler value. Rules must neither fire nor be blocked because of it.
+  const rarityMeasured = !unmeasured.includes('rarityScore')
+  const geometryMeasured = !unmeasured.includes('length')
+  const rarityBelow = (limit: number) => !rarityMeasured || features.rarityScore < limit
+  const rarityAbove = (limit: number) => rarityMeasured && features.rarityScore > limit
+  const knownArtifact = qualityFlags.includes('hot-pixel-overlap-high') || qualityFlags.includes('recurring-location')
 
   const activate = (id: string, value: number, reasons: string[]) => {
     const def = OBS_CORE_NODES.find((n) => n.id === id)
@@ -62,7 +69,7 @@ function retrieveObsNodes(features: EventFeatures): {
   if (features.brightness > 0.7 && features.linearity > 0.7 && features.noiseScore < 0.3) {
     activate('strong_signal', 0.5 + features.brightness * 0.3, ['high brightness, high linearity, low noise'])
   }
-  if (features.brightness < 0.35 && features.noiseScore < 0.5) {
+  if (geometryMeasured && features.brightness < 0.35 && features.noiseScore < 0.5) {
     activate('faint_trace', 0.45 + (1 - features.brightness) * 0.2, ['low brightness event'])
   }
   if (features.curvature > 0.5 && features.length > 0.25) {
@@ -70,10 +77,12 @@ function retrieveObsNodes(features: EventFeatures): {
   }
 
   // Artifact nodes
-  if (features.noiseScore > 0.6 && features.brightness > 0.7 && features.length < 0.15) {
+  if (knownArtifact) {
+    activate('hot_pixel_pattern', 0.9, ['calibration mask or repeated flashes at the same place'])
+  } else if (features.noiseScore > 0.6 && features.brightness > 0.7 && features.length < 0.15) {
     activate('hot_pixel_pattern', 0.5 + features.noiseScore * 0.3, ['high noise + high brightness + very short'])
   }
-  if (features.noiseScore > 0.55 && features.rarityScore < 0.4) {
+  if (features.noiseScore > 0.55 && rarityBelow(0.4)) {
     activate('thermal_noise_bias', 0.45 + features.noiseScore * 0.35, ['elevated noise, low rarity'])
   }
 
@@ -83,23 +92,28 @@ function retrieveObsNodes(features: EventFeatures): {
   }
 
   // Hypothesis nodes
-  if (features.rarityScore > 0.6) {
+  if (rarityAbove(0.6)) {
     activate('unusual_event', 0.45 + features.rarityScore * 0.4, ['high rarity score'])
   }
-  if (features.linearity > 0.6 && features.noiseScore < 0.4 && features.rarityScore > 0.4) {
+  // Shape and noise decide this. Rarity adds weight when known, but a common shape is not less track-like:
+  // vetoing on rarity would make the app stop noticing exactly the events it sees most often.
+  if (features.linearity > 0.6 && features.length > 0.25 && features.noiseScore < 0.4) {
     activate('possible_particle_candidate', 0.5 + features.linearity * 0.2 + features.rarityScore * 0.2, [
-      'linearity > 0.6, low noise, notable rarity',
+      'linearity > 0.6, length > 0.25, low noise',
+      rarityMeasured ? `rarity ${features.rarityScore.toFixed(2)} vs baseline` : 'rarity not measured — not used',
     ])
   }
-  if (features.noiseScore > 0.6 && features.rarityScore < 0.5) {
-    activate('likely_sensor_artifact', 0.5 + features.noiseScore * 0.3, ['high noise + low rarity = artifact indicators'])
+  if (knownArtifact) {
+    activate('likely_sensor_artifact', 0.9, ['signal sits on a known bad pixel or a recurring location'])
+  } else if (features.noiseScore > 0.6 && rarityBelow(0.5)) {
+    activate('likely_sensor_artifact', 0.5 + features.noiseScore * 0.3, ['high noise = artifact indicators'])
   }
-  if (features.rarityScore > 0.45 && features.noiseScore > 0.35) {
+  if (features.noiseScore > 0.35 && rarityAbove(0.45)) {
     activate('worth_recheck', 0.45 + features.rarityScore * 0.2, ['moderate rarity + noise ambiguity'])
   }
 
   // Geometry nodes
-  if (features.linearity > 0.5 || features.curvature > 0.4) {
+  if (geometryMeasured && (features.linearity > 0.5 || features.curvature > 0.4)) {
     activate('geometry_hint', 0.4 + Math.max(features.linearity, features.curvature) * 0.3, ['geometric feature present'])
   }
   if (features.scatterScore > 0.4 && features.clusterScore > 0.4) {
@@ -118,7 +132,7 @@ function retrieveObsNodes(features: EventFeatures): {
   const hasNode = (id: string) => nodes.some((n) => n.id === id)
   if (hasNode('possible_particle_candidate')) {
     activate('simulation_recommended', 0.5, ['particle candidate warrants simulation comparison'])
-    if (features.rarityScore > 0.7) {
+    if (rarityAbove(0.7)) {
       activate('cross_device_match_needed', 0.55, ['high rarity particle candidate needs cross-device confirmation'])
     }
   }
@@ -203,7 +217,9 @@ function liftObsPatterns(nodes: ObservationNode[], bindings: ObservationBinding[
 export function runObservationPipeline(input: ObservationInput): ObservationPipelineResult {
   const start = now()
   const qualityAssessment = input.qualityAssessment ?? assessDataQuality(input)
-  const { activatedNodes, suppressedNodes, debugNotes: dn1 } = retrieveObsNodes(input.features)
+  const { activatedNodes, suppressedNodes, debugNotes: dn1 } = retrieveObsNodes(
+    input.features, input.unmeasuredFeatures ?? [], qualityAssessment.flags,
+  )
   const { bindings, debugNotes: dn2 } = bindObsNodes(activatedNodes)
   const { liftedPatterns, debugNotes: dn3 } = liftObsPatterns(activatedNodes, bindings)
   const { stateVector, contributions: stateContributions, debugNotes: dn4 } = buildObservationStateVector({
@@ -211,6 +227,9 @@ export function runObservationPipeline(input: ObservationInput): ObservationPipe
     bindings,
     patterns: liftedPatterns,
     features: input.features,
+    unmeasured: input.unmeasuredFeatures ?? [],
+    qualityFlags: qualityAssessment.flags,
+    hotPixelOverlap: input.thresholdSignal?.detectedTracks?.[0]?.hotPixelOverlap,
   })
   const elapsedMs = now() - start
 

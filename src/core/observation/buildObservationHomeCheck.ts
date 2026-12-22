@@ -15,7 +15,7 @@
 //
 // ※ Node-AI-Z の「内面的帰還」の概念を、観測上の主張抑制・慎重化として再解釈している。
 
-import type { ObservationHomeCheck, ObservationPipelineResult } from '../../types/observation'
+import type { ObservationHomeCheck, ObservationPipelineResult, SimilarContext } from '../../types/observation'
 import { shouldCapClaimStrength, getMeasuredSourceLabel } from './measuredSource'
 
 /**
@@ -24,8 +24,13 @@ import { shouldCapClaimStrength, getMeasuredSourceLabel } from './measuredSource
  * ObservationPipelineResult の stateVector とノード情報から
  * ObservationHomeCheck を生成する。
  * 出力は Guide 生成 (M10) と Crystal 保存 (M11) で利用される。
+ *
+ * `similar` (M7) は慎重度を上げることだけができ、候補を強めることはない。
  */
-export function buildObservationHomeCheck(result: ObservationPipelineResult): ObservationHomeCheck {
+export function buildObservationHomeCheck(
+  result: ObservationPipelineResult,
+  similar?: SimilarContext,
+): ObservationHomeCheck {
   const { stateVector, activatedNodes } = result
   const hasNode = (id: string) => activatedNodes.some((n) => n.id === id)
   const reasons: string[] = []
@@ -38,15 +43,22 @@ export function buildObservationHomeCheck(result: ObservationPipelineResult): Ob
 
   const hasQualityFlag = (flag: typeof qualityFlags[number]) => qualityFlags.includes(flag)
   const hasClaimCapFlag = hasQualityFlag('placeholder-measurement') || hasQualityFlag('baseline-missing')
-  const artifactRiskBoost = hasQualityFlag('hot-pixel-overlap-high') ? 0.2 : 0
-  const artifactRisk = Math.min(1, stateVector.artifactRisk + artifactRiskBoost)
+  const { artifactRisk } = stateVector
+
+  if (hasQualityFlag('no-candidate')) {
+    return {
+      cautionUp: true,
+      softenClaim: true,
+      holdAsInteresting: false,
+      keepAsStrongCandidate: false,
+      reasons: ['No candidate was found in this frame. An empty frame is a valid observation, but there is nothing to interpret.'],
+    }
+  }
   const confidenceSupport =
     Number(hasQualityFlag('calibrated-session')) * 0.03 +
     Number(hasQualityFlag('good-dark-frame')) * 0.02
 
   // If the measured source is placeholder or authored, cap claim strength unconditionally.
-  // The current pipeline has no real pixel analyzer; all uploaded-image and camera values
-  // are dimension-derived placeholders that must not be presented as sensor measurements.
   const measuredSource = result.input.measuredSource
   if (measuredSource && shouldCapClaimStrength(measuredSource)) {
     cautionUp = true
@@ -57,7 +69,7 @@ export function buildObservationHomeCheck(result: ObservationPipelineResult): Ob
   if (hasClaimCapFlag) {
     cautionUp = true
     softenClaim = true
-    reasons.push('Quality flags indicate placeholder or missing baseline calibration; claim strength is capped.')
+    reasons.push('No valid dark calibration (or a placeholder measurement); claim strength is capped.')
   }
 
   // If noise is too high, raise caution
@@ -74,15 +86,40 @@ export function buildObservationHomeCheck(result: ObservationPipelineResult): Ob
   }
 
   // Artifact risk suppresses particle claims
-  if (artifactRisk > 0.5 && stateVector.claimStrength > 0.6) {
+  if (artifactRisk > 0.5) {
     softenClaim = true
     cautionUp = true
-    reasons.push(`Artifact risk (${artifactRisk.toFixed(2)}) is too high for strong particle claim.`)
+    reasons.push(`Artifact risk (${artifactRisk.toFixed(2)}) is too high to treat this as more than a possible artifact.`)
   }
 
   if (hasQualityFlag('hot-pixel-overlap-high')) {
     cautionUp = true
-    reasons.push('Hot-pixel overlap quality flag raised artifact caution.')
+    softenClaim = true
+    reasons.push('The candidate overlaps pixels that dark calibration marked as hot or unstable.')
+  }
+  if (hasQualityFlag('recurring-location')) {
+    cautionUp = true
+    softenClaim = true
+    reasons.push('The same place flashed more than once in this session — typical of an unstable pixel.')
+  }
+  if (hasQualityFlag('light-leak-suspected') || hasQualityFlag('frame-too-bright')) {
+    cautionUp = true
+    softenClaim = true
+    reasons.push('The frame is not dark, so ordinary light is the first explanation to rule out.')
+  }
+
+  // Archive context may lower a claim or ask for a recheck. It never raises one.
+  if (similar?.stance === 'artifact-leaning') {
+    cautionUp = true
+    softenClaim = true
+    reasons.push(similar.reason)
+  } else if (similar?.stance === 'conflicting') {
+    softenClaim = true
+    holdAsInteresting = true
+    reasons.push(similar.reason)
+  } else if (similar?.stance === 'recheck-leaning' || similar?.stance === 'unresolved') {
+    holdAsInteresting = true
+    reasons.push(similar.reason)
   }
 
   // Guide text should not be too assertive if confidence is low
@@ -101,10 +138,10 @@ export function buildObservationHomeCheck(result: ObservationPipelineResult): Ob
   ) {
     keepAsStrongCandidate = true
     holdAsInteresting = true
-    reasons.push('All indicators favorable for strong particle candidate.')
+    reasons.push('Shape, noise and calibration are favourable: keep as a strong candidate for recheck. This is not a confirmation.')
   } else if (!cautionUp && !softenClaim) {
     holdAsInteresting = true
-    reasons.push('Moderately interesting event, no critical cautions.')
+    reasons.push('Moderately interesting event; no critical caution was triggered.')
   }
 
   if (confidenceSupport > 0) {

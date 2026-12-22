@@ -1,4 +1,11 @@
+// Measured → quality flags.
+// Flags describe how far the measurement can be trusted. Anything that was not actually assessed
+// (e.g. device motion from a single frame) is left undefined instead of being guessed.
+
 import type { DataQualityFlag, ObservationInput, QualityAssessment } from '../../types/observation'
+import { HOT_OVERLAP_HIGH } from '../measurement/hotPixels'
+import { MAX_DARK_MEDIAN } from '../calibration/darkCalibration'
+import { isRealMeasuredSource } from './measuredSource'
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value))
 
@@ -8,97 +15,85 @@ function pushFlag(flags: DataQualityFlag[], notes: string[], flag: DataQualityFl
   notes.push(note)
 }
 
+const BRIGHT_MEDIAN = 100
+const MANY_ISOLATED_COMPONENTS = 12
+const LOW_SNR = 8
+
 export function assessDataQuality(input: ObservationInput): QualityAssessment {
   const flags: DataQualityFlag[] = []
   const notes: string[] = []
-  const thresholdSignal = input.thresholdSignal
-  const stats = thresholdSignal?.stats
-  const foreground = thresholdSignal?.foreground
-  const components = thresholdSignal?.components
-  const tracks = thresholdSignal?.detectedTracks ?? []
-  const measuredSource = input.measuredSource
+  const { calibration, temporal, thresholdSignal: signal, features } = input
+  const isPixelMeasurement = input.measuredSource !== undefined && isRealMeasuredSource(input.measuredSource)
+  const calibrated = calibration?.status === 'applied' || input.measuredSource === 'calibrated-pixel'
 
-  const mean = stats?.mean ?? input.features.brightness * 255
-  const std = stats?.std ?? input.features.noiseScore * 40
-  const foregroundRatio = foreground?.ratio ?? 0
-  const foregroundCount = foreground?.count ?? 0
-  const acceptedComponentCount = components?.acceptedComponents.length ?? 0
-  const avgAcceptedSize = acceptedComponentCount > 0
-    ? components!.acceptedComponents.reduce((sum, c) => sum + c.pixelCount, 0) / acceptedComponentCount
-    : 0
-
-  const lightLeakScore = Number(clamp((mean / 255) * 0.6 + foregroundRatio * 0.8).toFixed(3))
-  const thermalNoiseScore = Number(clamp(Math.max(input.features.noiseScore, std / 60)).toFixed(3))
-  const compressionRisk = Number(clamp(
-    input.sourceType === 'uploaded-image' && (
-      input.rawImageUri?.startsWith('data:image/jpeg') ||
-      input.rawImageUri?.startsWith('data:image/jpg')
-    )
-      ? 0.7
-      : 0,
-  ).toFixed(3))
-
-  const calibrationQuality = Number(
-    clamp(
-      measuredSource === 'calibrated-pixel'
-        ? 0.85
-        : measuredSource === 'pixel-derived'
-          ? 0.35
-          : measuredSource === 'placeholder-dimension'
-            ? 0.1
-            : 0.25,
-    ).toFixed(3),
-  )
-
-  const stabilityPenalty = input.notes?.toLowerCase().includes('moving') || input.notes?.toLowerCase().includes('shake')
-    ? 0.35
-    : 0
-  const stabilityScore = Number(clamp(1 - input.features.noiseScore - stabilityPenalty).toFixed(3))
-
-  if (measuredSource === 'placeholder-dimension') {
-    pushFlag(flags, notes, 'placeholder-measurement', 'Measurement values are placeholder-derived and not calibrated sensor readings.')
+  if (input.measuredSource === 'placeholder-dimension') {
+    pushFlag(flags, notes, 'placeholder-measurement', signal?.extractionError
+      ?? 'Values are placeholders derived from image dimensions, not sensor readings.')
   }
 
-  if (measuredSource !== 'calibrated-pixel') {
-    pushFlag(flags, notes, 'baseline-missing', 'No active dark/baseline calibration was attached to this observation.')
+  if (calibrated) {
+    pushFlag(flags, notes, 'calibrated-session', calibration?.reason ?? 'Dark calibration was applied.')
   } else {
-    pushFlag(flags, notes, 'calibrated-session', 'Calibration was applied for this session.')
+    pushFlag(flags, notes, 'baseline-missing', calibration?.reason ?? 'No dark calibration is attached to this observation.')
+    if (calibration?.status === 'stale') {
+      pushFlag(flags, notes, 'calibration-stale', 'The dark baseline is out of date.')
+    }
   }
 
-  if (mean > 205 || foregroundRatio > 0.45) {
-    pushFlag(flags, notes, 'frame-too-bright', 'Frame is broadly bright, reducing confidence in sparse-event interpretation.')
+  const thermalNoiseScore = Number(clamp(features.noiseScore).toFixed(3))
+  if (thermalNoiseScore > 0.5) {
+    pushFlag(flags, notes, 'thermal-noise-high', 'Background noise is elevated in this frame.')
   }
 
-  if (lightLeakScore > 0.55 && foregroundRatio > 0.18) {
-    pushFlag(flags, notes, 'light-leak-suspected', 'Brightness distribution appears broad instead of sparse, consistent with possible light leakage.')
+  let lightLeakScore: number | undefined
+  if (isPixelMeasurement && signal) {
+    const { stats, foreground, components } = signal
+    lightLeakScore = Number(clamp(stats.median / BRIGHT_MEDIAN).toFixed(3))
+
+    if (stats.median > BRIGHT_MEDIAN || foreground.ratio > 0.45) {
+      pushFlag(flags, notes, 'frame-too-bright', 'The whole frame is bright. Sparse events cannot be separated from ordinary light here.')
+    } else if (stats.median > MAX_DARK_MEDIAN) {
+      pushFlag(flags, notes, 'light-leak-suspected', `The background is not dark (typical brightness ${stats.median.toFixed(0)} of 255). Light may be reaching the sensor.`)
+    }
+
+    const accepted = components?.totalAccepted ?? components?.acceptedComponents.length ?? 0
+    const rejected = components?.totalRejected ?? components?.rejectedComponents.length ?? 0
+    if (accepted === 0) {
+      pushFlag(flags, notes, 'no-candidate', rejected > 0
+        ? `Only ${rejected} isolated single bright pixel(s) were found — below the minimum candidate size.`
+        : 'Nothing in this frame rose above the detection threshold.')
+    } else if ((stats.peakSnr ?? Infinity) < LOW_SNR) {
+      pushFlag(flags, notes, 'low-signal', `The brightest pixel is only ${stats.peakSnr!.toFixed(1)}σ above the background.`)
+    }
+    if (accepted + rejected >= MANY_ISOLATED_COMPONENTS) {
+      pushFlag(flags, notes, 'many-isolated-pixels', `${accepted + rejected} separate bright spots in one frame. Sensor noise or hot pixels are a likely explanation.`)
+    }
+
+    const overlap = signal.detectedTracks?.[0]?.hotPixelOverlap
+    if (overlap !== undefined && overlap >= HOT_OVERLAP_HIGH) {
+      pushFlag(flags, notes, 'hot-pixel-overlap-high', `${Math.round(overlap * 100)}% of the candidate's signal lies on known hot or unstable pixels.`)
+    }
+
+    if (calibrated && thermalNoiseScore < 0.15 && stats.median <= MAX_DARK_MEDIAN) {
+      pushFlag(flags, notes, 'good-dark-frame', 'Dark-frame conditions are favourable. This is still not proof of origin.')
+    }
   }
 
-  if ((foregroundCount > 0 && foregroundCount < 10) || (tracks.length === 0 && acceptedComponentCount < 1)) {
-    pushFlag(flags, notes, 'low-signal', 'Foreground signal is weak or lacks a meaningful candidate track/component.')
+  // Motion can only be judged by comparing frames.
+  let stabilityScore: number | undefined
+  if (temporal) {
+    stabilityScore = Number(clamp(1 - (temporal.globalChangeRatio * 500)).toFixed(3))
+    if (stabilityScore > 0.8) {
+      pushFlag(flags, notes, 'stable-device', 'The rest of the frame did not change between samples.')
+    }
+    if (temporal.recurrenceCount > 0) {
+      pushFlag(flags, notes, 'recurring-location', `The same place flashed ${temporal.recurrenceCount} more time(s) in this session, which points to an unstable pixel.`)
+    }
   }
 
-  if (acceptedComponentCount >= 8 && avgAcceptedSize <= 3) {
-    pushFlag(flags, notes, 'hot-pixel-overlap-high', 'Many tiny bright components overlap, increasing hot-pixel artifact risk.')
-  }
-
-  if (thermalNoiseScore > 0.62) {
-    pushFlag(flags, notes, 'thermal-noise-high', 'Thermal/background noise appears elevated in this frame.')
-  }
-
-  if (input.sourceType === 'camera' && stabilityScore < 0.3) {
-    pushFlag(flags, notes, 'device-moving', 'Capture conditions suggest possible camera/device motion.')
-  }
-
-  if (compressionRisk > 0.5) {
-    pushFlag(flags, notes, 'compression-risk', 'Image appears JPEG-compressed; compression artifacts may influence pixel statistics.')
-  }
-
-  if (measuredSource === 'calibrated-pixel' && thermalNoiseScore < 0.35) {
-    pushFlag(flags, notes, 'good-dark-frame', 'Dark-frame/noise conditions are favorable, but still not proof of origin.')
-  }
-
-  if (input.sourceType === 'camera' && stabilityScore > 0.7) {
-    pushFlag(flags, notes, 'stable-device', 'Capture appears stable with low motion/noise indicators.')
+  const isJpeg = /^data:image\/jpe?g/.test(input.rawImageUri ?? '')
+  if (isJpeg) {
+    pushFlag(flags, notes, 'compression-risk', 'The image is JPEG-compressed; compression blocks can distort small bright features.')
   }
 
   return {
@@ -106,8 +101,9 @@ export function assessDataQuality(input: ObservationInput): QualityAssessment {
     notes,
     lightLeakScore,
     thermalNoiseScore,
-    calibrationQuality,
-    compressionRisk: compressionRisk > 0 ? compressionRisk : undefined,
+    // More dark frames describe the sensor better; the gain flattens out around 100.
+    calibrationQuality: calibrated && calibration?.frameCount ? Number(clamp(calibration.frameCount / 100).toFixed(3)) : undefined,
+    compressionRisk: isJpeg ? 0.7 : undefined,
     stabilityScore,
   }
 }

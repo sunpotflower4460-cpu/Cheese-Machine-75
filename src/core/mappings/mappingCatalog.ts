@@ -29,6 +29,16 @@ export type MappingDescriptor = {
  */
 export const OBSERVATION_MAPPINGS: MappingDescriptor[] = [
   {
+    id: 'M1',
+    name: 'DarkFramesToBaseline',
+    inputLabel: 'Raw dark frames (lens covered)',
+    outputLabel: 'BackgroundModel (hotPixelMask / unstablePixelMask)',
+    description:
+      'レンズを覆った連続フレームから、同じ座標で繰り返し光る画素を見つけて端末ごとのマスクを作る。' +
+      ' 既知のアーティファクトを減らすためのもので、粒子由来の証明にはならない。',
+    implementedIn: 'src/core/calibration/darkCalibration.ts',
+  },
+  {
     id: 'M2',
     name: 'EventToMeasured',
     inputLabel: 'Event (Raw image / frame features)',
@@ -37,6 +47,16 @@ export const OBSERVATION_MAPPINGS: MappingDescriptor[] = [
       'カメラフレームや検出イベントの生データから、測定値 (brightness, linearity, noise など) を抽出する。' +
       ' Raw 層から Measured 層への変換。',
     implementedIn: 'src/core/observation/extractEventFeatures.ts',
+  },
+  {
+    id: 'M3',
+    name: 'FramesToTemporalEvidence',
+    inputLabel: 'Measured (current frame) + previous frame of the session',
+    outputLabel: 'Measured: TemporalEvidence (transientScore, recurrence)',
+    description:
+      '直前フレームとの差から「今だけ光ったか」を測る。静的な輝点・全体の明るさ変化・同じ場所の再発光を除外する。' +
+      ' 差分は派生データであり Raw ではない。',
+    implementedIn: 'src/core/session/sessionAnalyzer.ts',
   },
   {
     id: 'M4',
@@ -60,9 +80,18 @@ export const OBSERVATION_MAPPINGS: MappingDescriptor[] = [
     implementedIn: 'src/core/observation/buildObservationStateVector.ts',
   },
   {
+    id: 'M7',
+    name: 'ArchiveToContext',
+    inputLabel: 'Inferred: current event + Revised: past reviews',
+    outputLabel: 'SimilarContext (artifact-leaning / conflicting / unresolved / recheck-leaning)',
+    description:
+      'アーカイブ内の類似 Crystal とそのレビューを文脈としてまとめる。慎重度を上げることはできるが、主張を強めることはない。',
+    implementedIn: 'src/core/memory/similarCrystals.ts',
+  },
+  {
     id: 'M8',
     name: 'StateToCaution',
-    inputLabel: 'Inferred: ObservationStateVector + activated nodes',
+    inputLabel: 'Inferred: ObservationStateVector + activated nodes + SimilarContext',
     outputLabel: 'Inferred: ObservationHomeCheck (cautionUp / softenClaim / holdAsInteresting / keepAsStrongCandidate)',
     description:
       'パイプラインが出した状態ベクトルとノード情報から、観測主張の慎重度を判定する。' +
@@ -88,6 +117,15 @@ export const OBSERVATION_MAPPINGS: MappingDescriptor[] = [
       'Raw 画像 URI・Measured 特徴量・Inferred 推論結果（nodes/state/guide/homeCheck）・改訂履歴を一つの記録単位（Crystal）にまとめる。' +
       ' Crystal は単なる保存データではなく、複数の観測層を束ねた結晶化された記録。',
     implementedIn: 'src/core/buildObservationCrystal.ts',
+  },
+  {
+    id: 'M12',
+    name: 'ReviewToRevised',
+    inputLabel: 'ObservationCrystal + UserReview',
+    outputLabel: 'Revised: revisionHistory への追記',
+    description:
+      '人による後日の判断を Revised 層へ追記する。Raw / Measured / Inferred は書き換えない。',
+    implementedIn: 'src/core/revision/review.ts',
   },
 ]
 

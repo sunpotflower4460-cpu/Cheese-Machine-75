@@ -9,7 +9,7 @@
 // Guide は「断定」ではなく「測定・仮説・保留」を橋渡しするテキスト。
 // Guide の材料 (GuideInput) を明示することで、どこから何が来ているかを追いやすくする。
 
-import type { GuideBundle, ObservationHomeCheck, ObservationPipelineResult } from '../../types/observation'
+import type { GuideBundle, ObservationHomeCheck, ObservationPipelineResult, SimilarContext } from '../../types/observation'
 import { deriveMeasuredSource } from '../observation/measuredSource'
 import { classifyMorphology } from '../morphology/classifyMorphology'
 import { candidateWording } from '../wording/candidateWording'
@@ -49,32 +49,41 @@ function buildGuideInput(result: ObservationPipelineResult, homeCheck: Observati
  * quickGuide / deepGuide / bridgeGuide / cautionNotes を含む GuideBundle を返す。
  *
  * @param result - M4 の出力 (ObservationPipelineResult)
- * @param homeCheck - M8 の出力 (ObservationHomeCheck)。省略時は慎重度なしとして扱う。
+ * @param homeCheck - M8 の出力 (ObservationHomeCheck)。必須: Guide が Home Check を素通りしないようにするため。
+ * @param similar - M7 の出力 (SimilarContext)。アーカイブからの文脈。証拠ではない。
  */
-export function buildGuideText(result: ObservationPipelineResult, homeCheck?: ObservationHomeCheck): GuideBundle {
+export function buildGuideText(
+  result: ObservationPipelineResult,
+  homeCheck: ObservationHomeCheck,
+  similar?: SimilarContext,
+): GuideBundle {
   // M10 の入力材料を GuideInput として明示する
-  const guideInput: GuideInput = buildGuideInput(result, homeCheck ?? {
-    cautionUp: false,
-    softenClaim: false,
-    holdAsInteresting: false,
-    keepAsStrongCandidate: false,
-    reasons: [],
-  })
+  const guideInput: GuideInput = buildGuideInput(result, homeCheck)
   const { stateVector, activatedNodes, liftedPatterns, features } = guideInput
   const hasNode = (id: string) => activatedNodes.some((n) => n.id === id)
   const qualityFlags = result.qualityAssessment?.flags ?? []
   const measuredSource = result.input.measuredSource ?? deriveMeasuredSource(result.input.sourceType)
   const wording = candidateWording({
-    morphology: classifyMorphology(features).morphologyClass,
+    morphology: classifyMorphology(result.input).morphologyClass,
     qualityFlags,
     measuredSource,
     homeCheck: guideInput.homeCheck,
-    calibrationStatus: qualityFlags.includes('calibrated-session') ? 'applied' : 'none',
+    calibrationStatus: result.input.calibration?.status,
+    artifactRisk: stateVector.artifactRisk,
   })
+
+  if (qualityFlags.includes('no-candidate')) {
+    return {
+      quickGuide: wording.summarySentence,
+      deepGuide: `**What is seen:** ${wording.summarySentence} ${result.qualityAssessment.notes.join(' ')}`,
+      bridgeGuide: 'Keep observing. Most frames are empty; an observation session counts them so that candidates can be put in proportion.',
+      cautionNotes: [wording.cautionSentence],
+    }
+  }
 
   // Quick guide – 1-2 sentences
   let quickGuide = wording.summarySentence
-  if (stateVector.artifactRisk > 0.65 || hasNode('worth_recheck')) {
+  if (homeCheck.cautionUp || homeCheck.softenClaim || hasNode('worth_recheck')) {
     quickGuide = `${wording.summarySentence} ${wording.cautionSentence}`
   }
 
@@ -101,14 +110,31 @@ export function buildGuideText(result: ObservationPipelineResult, homeCheck?: Ob
     lines.push(`Pattern match: ${liftedPatterns[0].label} (score: ${liftedPatterns[0].score.toFixed(2)}).`)
   }
 
+  const { temporal, calibration } = result.input
+  if (temporal) {
+    lines.push(`**Compared with the previous frame:** ${Math.round(temporal.transientScore * 100)}% of the signal was absent ${temporal.frameGapMs} ms earlier. This separates it from static bright spots; it does not identify the cause.`)
+  }
+  if (calibration) {
+    lines.push(`**Calibration:** ${calibration.reason}`)
+  }
+  if (similar && similar.stance !== 'none') {
+    lines.push(`**From the archive:** ${similar.reason}`)
+  }
+
   const deepGuide = lines.join(' ')
 
   // Bridge guide
   let bridgeGuide = ''
-  if (hasNode('simulation_recommended')) {
-    bridgeGuide = 'Consider comparing this event against a Monte Carlo simulation to test the particle hypothesis. Overlay comparison is available in the Lab view.'
-  } else if (hasNode('cross_device_match_needed')) {
-    bridgeGuide = 'This event would benefit from cross-device correlation. Check the Archive for events from other devices with similar timestamps.'
+  if (hasNode('likely_sensor_artifact')) {
+    bridgeGuide = 'Run a dark calibration and see whether this place lights up again. If it does, review this event as a likely artifact.'
+  } else if (similar?.stance === 'artifact-leaning') {
+    bridgeGuide = 'Open the similar events in the Revised tab and check why they were judged artifacts before spending more time on this one.'
+  } else if (similar?.stance === 'conflicting' || similar?.stance === 'unresolved') {
+    bridgeGuide = 'Hold this as interesting and recheck it alongside the similar events in the Revised tab. Their status is not settled either.'
+  } else if (!qualityFlags.includes('calibrated-session') && result.input.sourceType === 'camera') {
+    bridgeGuide = 'Run a dark calibration for this camera, then keep observing. Without it, a hot pixel cannot be ruled out.'
+  } else if (hasNode('simulation_recommended')) {
+    bridgeGuide = 'Compare it with another saved event in the Lab view, and record your judgement as a review once you have rechecked it.'
   } else if (hasNode('worth_recheck')) {
     bridgeGuide = 'Save this event and revisit it with a fresh eye. It may connect to a pattern only visible across multiple observations.'
   } else {
@@ -117,6 +143,13 @@ export function buildGuideText(result: ObservationPipelineResult, homeCheck?: Ob
 
   // Caution notes
   const cautionNotes: string[] = [wording.cautionSentence]
+  if (similar?.stance === 'artifact-leaning' || similar?.stance === 'conflicting') {
+    cautionNotes.push(similar.reason)
+  } else if (similar?.stance === 'unresolved') {
+    cautionNotes.push(`${similar.reason} Hold this as interesting and recheck; resemblance is not confirmation.`)
+  } else if (similar?.stance === 'recheck-leaning') {
+    cautionNotes.push(similar.reason)
+  }
 
   if (stateVector.artifactRisk > 0.5) {
     cautionNotes.push(`Artifact risk is elevated (${(stateVector.artifactRisk * 100).toFixed(0)}%). Keep this as a candidate and recheck before interpretation.`)
@@ -129,9 +162,6 @@ export function buildGuideText(result: ObservationPipelineResult, homeCheck?: Ob
   }
   if (hasNode('likely_sensor_artifact')) {
     cautionNotes.push('Sensor artifact indicators are active. Treat this event with strong skepticism.')
-  }
-  if (cautionNotes.length === 0) {
-    cautionNotes.push('No major cautions. Standard verification still recommended before strong claims.')
   }
 
   return { quickGuide, deepGuide, bridgeGuide, cautionNotes }

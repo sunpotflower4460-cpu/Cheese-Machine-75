@@ -37,11 +37,6 @@ export function buildOverlayHypothesis(features: EventFeatures, thresholdSignal?
   // Measured overlay: only when a real DetectedTrack exists.
   // No feature-generated fallback — that would be dishonest.
   if (measuredTrack) {
-    const axisPoints = interpolateLine(
-      scalePointToOverlay(measuredTrack.principalAxis.start, measurementWidth, measurementHeight),
-      scalePointToOverlay(measuredTrack.principalAxis.end, measurementWidth, measurementHeight),
-      10,
-    )
     hypotheses.push({
       id: measuredTrack.id,
       kind: 'measured',
@@ -49,14 +44,14 @@ export function buildOverlayHypothesis(features: EventFeatures, thresholdSignal?
       label: measuredTrackLabel(measuredTrack),
       confidence: measuredTrack.confidence,
       color: '#4ade80',
-      points: axisPoints,
+      points: measuredTrackPoints(measuredTrack).map((p) => scalePointToOverlay(p, measurementWidth, measurementHeight)),
     })
   }
   // No else branch: if no DetectedTrack, no measured overlay is emitted.
 
-  // Predicted overlay: inferred straight-line particle hypothesis.
+  // Predicted overlay: where the shape would continue if it were a straight line.
   // When a measured track exists, the predicted line extends along its principal axis;
-  // otherwise a generic straight line is used. Always labelled 'inferred'.
+  // otherwise a generic illustration line is used, with 'placeholder' origin because it has no measured position.
   if (features.linearity > 0.5) {
     const predictedPoints = measuredTrack
       ? extendAxis(measuredTrack, measurementWidth, measurementHeight)
@@ -64,8 +59,8 @@ export function buildOverlayHypothesis(features: EventFeatures, thresholdSignal?
     hypotheses.push({
       id: 'predicted',
       kind: 'predicted',
-      origin: 'inferred',
-      label: 'Predicted Particle Track (Inferred)',
+      origin: measuredTrack ? 'inferred' : 'placeholder',
+      label: measuredTrack ? 'Straight-line extension (Inferred)' : 'Illustrative straight line (no measured position)',
       confidence: features.linearity * (1 - features.noiseScore),
       color: '#60a5fa',
       points: predictedPoints,
@@ -73,20 +68,24 @@ export function buildOverlayHypothesis(features: EventFeatures, thresholdSignal?
   }
 
   // Simulated hypothesis: curved track for comparison only.  Always labelled 'simulated'.
-  if (features.curvature > 0.3 || features.scatterScore > 0.4) {
-    const pts: Array<{ x: number; y: number }> = []
-    for (let i = 0; i <= 10; i++) {
+  if (features.curvature > 0.3) {
+    // With a measured track, bow its own axis by the measured curvature; otherwise draw a generic arc.
+    const { start, end } = measuredTrack?.principalAxis ?? { start: { x: 0.1, y: 0.5 }, end: { x: 0.9, y: 0.5 } }
+    const bow = features.curvature / 2
+    const pts = Array.from({ length: 11 }, (_, i) => {
       const t = i / 10
-      pts.push({
-        x: 10 + t * 80,
-        y: 50 + Math.sin(t * Math.PI) * features.curvature * 30,
-      })
-    }
+      const offset = 4 * t * (1 - t) * bow
+      const point = {
+        x: start.x + (end.x - start.x) * t - (end.y - start.y) * offset,
+        y: start.y + (end.y - start.y) * t + (end.x - start.x) * offset,
+      }
+      return measuredTrack ? scalePointToOverlay(point, measurementWidth, measurementHeight) : { x: point.x * 100, y: point.y * 100 }
+    })
     hypotheses.push({
       id: 'simulated',
       kind: 'simulated',
       origin: 'simulated',
-      label: 'Simulated Curved Track (Model)',
+      label: 'Model arc for comparison (Simulated)',
       confidence: features.curvature * 0.7,
       color: '#f59e0b',
       points: pts,
@@ -94,6 +93,11 @@ export function buildOverlayHypothesis(features: EventFeatures, thresholdSignal?
   }
 
   return hypotheses
+}
+
+/** Fitted centreline when available; crystals from older versions stored raw pixels there, so use the axis for those. */
+export function measuredTrackPoints(track: DetectedTrack): Array<{ x: number; y: number }> {
+  return track.curvature > 0 ? track.points : [track.principalAxis.start, track.principalAxis.end]
 }
 
 /** Return a label that honestly describes the detected track geometry. */
@@ -136,8 +140,9 @@ function scalePointToOverlay(
   height: number,
 ): { x: number; y: number } {
   return {
-    x: (point.x / Math.max(1, width - 1)) * 100,
-    y: (point.y / Math.max(1, height - 1)) * 100,
+    // Coordinates are pixel indexes; +0.5 places the point at the pixel's centre.
+    x: ((point.x + 0.5) / width) * 100,
+    y: ((point.y + 0.5) / height) * 100,
   }
 }
 

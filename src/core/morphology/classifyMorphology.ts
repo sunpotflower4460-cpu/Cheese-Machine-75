@@ -4,7 +4,8 @@
 // Classification is conservative and visual/geometric only — no physical origin is claimed.
 //
 // Rules (applied in priority order):
-//   1. artifact  — high noise + high brightness + very short extent
+//   0. unknown   — geometry was not measured (nothing above threshold)
+//   1. artifact  — known hot pixels, a recurring location, or high noise + high brightness + very short extent
 //   2. track     — high linearity + sufficient length + narrow width
 //   3. worm      — moderate/high curvature + non-trivial length
 //   4. cluster   — high cluster score + low linearity + moderate area
@@ -14,7 +15,8 @@
 // If quality indicators are poor (high noiseScore), confidence is down-weighted
 // and caution notes are added.
 
-import type { EventFeatures, MorphologyCandidate, MorphologyClass } from '../../types/observation'
+import type { EventFeatures, MorphologyCandidate, MorphologyClass, ObservationInput } from '../../types/observation'
+import { HOT_OVERLAP_HIGH } from '../measurement/hotPixels'
 import { getMorphologyCatalogEntry } from './morphologyCatalog'
 
 // ---------------------------------------------------------------------------
@@ -94,6 +96,7 @@ function buildCandidate(
  * a cautious shape label. Classification is visual/geometric only.
  *
  * Rules are applied in priority order:
+ *   0. unknown        (geometry not measured)
  *   1. artifact-like  (quality/noise evidence takes precedence)
  *   2. track-like     (high linearity + long/narrow)
  *   3. worm-like      (curved + non-trivial length)
@@ -101,7 +104,10 @@ function buildCandidate(
  *   5. spot-like      (small + compact)
  *   6. unknown        (fallback)
  */
-export function classifyMorphology(features: EventFeatures): MorphologyCandidate {
+export function classifyMorphology(
+  input: Pick<ObservationInput, 'features' | 'unmeasuredFeatures' | 'thresholdSignal' | 'temporal' | 'measuredSource'>,
+): MorphologyCandidate {
+  const { features } = input
   const {
     linearity,
     curvature,
@@ -112,7 +118,30 @@ export function classifyMorphology(features: EventFeatures): MorphologyCandidate
     clusterScore,
   } = features
 
-  // 1. Artifact-like: quality/hot-pixel evidence
+  // 0. No geometry to classify
+  if (input.unmeasuredFeatures?.includes('length') && input.measuredSource !== 'placeholder-dimension') {
+    return buildCandidate('unknown', 0, ['No component rose above the detection threshold, so there is no shape to classify.'], features)
+  }
+
+  // 1. Artifact-like: direct evidence from calibration or from the session comes first
+  const hotOverlap = input.thresholdSignal?.detectedTracks?.[0]?.hotPixelOverlap ?? 0
+  if (hotOverlap >= HOT_OVERLAP_HIGH) {
+    return buildCandidate(
+      'artifact',
+      0.6 + hotOverlap * 0.35,
+      [`${Math.round(hotOverlap * 100)}% of the signal lies on pixels the dark calibration marked as hot or unstable`],
+      features,
+    )
+  }
+  if ((input.temporal?.recurrenceCount ?? 0) > 0) {
+    return buildCandidate(
+      'artifact',
+      0.75,
+      [`The same place flashed ${input.temporal!.recurrenceCount} more time(s) during the session`],
+      features,
+    )
+  }
+
   if (
     noiseScore >= ARTIFACT_NOISE_MIN &&
     brightness >= ARTIFACT_BRIGHTNESS_MIN &&

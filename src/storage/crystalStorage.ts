@@ -1,20 +1,21 @@
-// Observation Crystal storage – localStorage-based for MVP
-// One event = one ObservationCrystal
+// Observation Crystal storage. One event = one ObservationCrystal.
 
-import type { AnalysisProvenance, ObservationCrystal, ObservationRevisionEntry } from '../types/observation'
+import type {
+  AnalysisProvenance, ObservationCrystal, ObservationRevisionEntry,
+} from '../types/observation'
 import { classifyMorphology } from '../core/morphology/classifyMorphology'
+import { getAll, putRecords, updateRecord } from './db'
 
-const STORAGE_KEY = 'cheese_machine_crystals'
-
-const canUseLocalStorage = (): boolean => typeof localStorage !== 'undefined'
+/** Before v0.2 every crystal lived in one localStorage entry. */
+const LEGACY_KEY = 'cheese_machine_crystals'
+const LEGACY_MIGRATED_KEY = 'cheese_machine_crystals_migrated'
 
 /** Minimal provenance stub for crystals saved before AnalysisProvenance was introduced. */
-function migrateProvenance(c: ObservationCrystal): ObservationCrystal {
-  if (c.analysisProvenance) return c
+function missingProvenance(c: ObservationCrystal): AnalysisProvenance {
   const source = c.measuredSource ?? 'sample-authored'
-  const provenance: AnalysisProvenance = {
+  return {
     measuredSource: source,
-    algorithmId: source === 'placeholder-dimension' ? 'placeholder-v1' : 'authored-v1',
+    algorithmId: source === 'placeholder-dimension' ? 'placeholder-v1' : source === 'pixel-derived' ? 'pixel-edge-v1' : 'authored-v1',
     analysisVersion: '0.0.0',
     createdAt: c.createdAt,
     rawInputKind: c.sourceType === 'uploaded-image' ? 'uploaded-image' : c.sourceType === 'camera' ? 'camera-frame' : 'sample',
@@ -22,84 +23,74 @@ function migrateProvenance(c: ObservationCrystal): ObservationCrystal {
     limitations: ['Provenance record unavailable — this crystal was saved before provenance tracking was added.'],
     warnings: [],
   }
-  return { ...c, analysisProvenance: provenance }
 }
 
-/** Compute morphologyCandidate for crystals saved before morphology classification was introduced. */
-function migrateMorphology(c: ObservationCrystal): ObservationCrystal {
-  if (c.morphologyCandidate) return c
-  return { ...c, morphologyCandidate: classifyMorphology(c.features) }
-}
-
-export function loadCrystals(): ObservationCrystal[] {
-  if (!canUseLocalStorage()) {
-    return []
+/** Fill in fields that older versions did not write. Existing values are never changed. */
+export function normalizeCrystal(c: ObservationCrystal): ObservationCrystal {
+  const sourceType = c.sourceType ?? 'sample'
+  return {
+    ...c,
+    sourceType,
+    // Early versions had no pixel analysis at all, so anything unlabelled is a placeholder or a sample.
+    measuredSource: c.measuredSource ?? (sourceType === 'sample' ? 'sample-authored' : 'placeholder-dimension'),
+    analysisProvenance: c.analysisProvenance ?? missingProvenance(c),
+    morphologyCandidate: c.morphologyCandidate ?? classifyMorphology({ features: c.features }),
+    pipelineResult: {
+      ...c.pipelineResult,
+      qualityAssessment: c.pipelineResult.qualityAssessment ?? { flags: [], notes: [] },
+      stateContributions: c.pipelineResult.stateContributions ?? {},
+    },
+    revisionHistory: c.revisionHistory ?? [],
+    memoryLinks: c.memoryLinks ?? [],
+    tags: c.tags ?? [],
   }
+}
 
+/**
+ * Copy crystals out of localStorage once. The old entry is left in place as a fallback copy;
+ * the marker is only set after the new database has committed.
+ */
+async function migrateLegacyCrystals(existing: ObservationCrystal[]): Promise<ObservationCrystal[]> {
+  let raw: string | null = null
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as ObservationCrystal[]
-    // Migrate older crystals that may not have sourceType, analysisProvenance, or morphologyCandidate
-    return parsed
-      .map((c) => (c.sourceType ? c : { ...c, sourceType: 'sample' as const }))
-      .map(migrateProvenance)
-      .map(migrateMorphology)
+    if (localStorage.getItem(LEGACY_MIGRATED_KEY)) return []
+    raw = localStorage.getItem(LEGACY_KEY)
   } catch {
-    return []
+    return [] // localStorage blocked: there is nothing we could migrate
   }
-}
+  if (!raw) return []
 
-export function saveCrystals(crystals: ObservationCrystal[]): void {
-  if (!canUseLocalStorage()) {
-    return
-  }
-
+  let legacy: ObservationCrystal[]
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(crystals))
+    legacy = JSON.parse(raw) as ObservationCrystal[]
+    if (!Array.isArray(legacy)) throw new Error('not a list')
   } catch {
-    // Storage quota exceeded or unavailable
+    throw new Error('Crystals from an older version could not be read. They were left untouched in localStorage.')
   }
+  const known = new Set(existing.map((c) => c.id))
+  const missing = legacy.filter((c) => !known.has(c.id)).map(normalizeCrystal)
+  await putRecords({ crystals: missing })
+  localStorage.setItem(LEGACY_MIGRATED_KEY, new Date().toISOString())
+  return missing
 }
 
-export function addCrystal(crystal: ObservationCrystal): ObservationCrystal[] {
-  const current = loadCrystals()
-  const updated = [crystal, ...current]
-  saveCrystals(updated)
-  return updated
-}
+export const newestFirst = (a: ObservationCrystal, b: ObservationCrystal): number => b.createdAt.localeCompare(a.createdAt)
 
-export function updateCrystal(id: string, updates: Partial<ObservationCrystal>): ObservationCrystal[] {
-  const current = loadCrystals()
-  const updated = current.map((c) => (c.id === id ? { ...c, ...updates } : c))
-  saveCrystals(updated)
-  return updated
-}
-
-export function addRevisionToCrystal(crystalId: string, entry: ObservationRevisionEntry): ObservationCrystal[] {
-  const current = loadCrystals()
-  const updated = current.map((c) =>
-    c.id === crystalId ? { ...c, revisionHistory: [...c.revisionHistory, entry] } : c,
-  )
-  saveCrystals(updated)
-  return updated
-}
-
-export function deleteCrystal(id: string): ObservationCrystal[] {
-  const current = loadCrystals()
-  const updated = current.filter((c) => c.id !== id)
-  saveCrystals(updated)
-  return updated
-}
-
-export function clearCrystals(): void {
-  if (!canUseLocalStorage()) {
-    return
-  }
-
+export async function loadCrystals(): Promise<{ crystals: ObservationCrystal[]; warning?: string }> {
+  const stored = (await getAll('crystals')).map(normalizeCrystal)
   try {
-    localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // Storage unavailable
+    const migrated = await migrateLegacyCrystals(stored)
+    return { crystals: [...stored, ...migrated].sort(newestFirst) }
+  } catch (error) {
+    return { crystals: stored.sort(newestFirst), warning: error instanceof Error ? error.message : String(error) }
   }
+}
+
+/** Append to the Revised layer. The callback form guarantees nothing else in the record is touched. */
+export async function appendRevision(crystalId: string, entry: ObservationRevisionEntry): Promise<ObservationCrystal> {
+  const updated = await updateRecord('crystals', crystalId, (current) => ({
+    ...current,
+    revisionHistory: [...(current.revisionHistory ?? []), entry],
+  }))
+  return normalizeCrystal(updated)
 }

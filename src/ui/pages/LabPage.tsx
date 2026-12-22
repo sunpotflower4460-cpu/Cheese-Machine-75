@@ -3,6 +3,10 @@ import type { Route } from '../../App'
 import type { ObservationCrystal } from '../../types/observation'
 import { NavBar } from '../components/NavBar'
 import { GuidePanel } from '../components/GuidePanel'
+import { HomeCheckChips } from '../components/HomeCheckChips'
+import { OverlayCanvas } from '../components/OverlayCanvas'
+import { MeasuredSourceBadge } from '../components/MeasuredSourceBadge'
+import { buildOverlayHypothesis } from '../../core/simulation/buildOverlayHypothesis'
 import { ConfidenceBadge } from '../components/ConfidenceBadge'
 import { FlaskConical, ChevronDown } from 'lucide-react'
 
@@ -14,12 +18,11 @@ type LabPageProps = {
 export function LabPage({ crystals, navigate }: LabPageProps) {
   const [idA, setIdA] = useState(crystals[0]?.id ?? '')
   const [idB, setIdB] = useState(crystals[1]?.id ?? '')
-  const [notes, setNotes] = useState('')
 
   const crystalA = crystals.find((c) => c.id === idA) ?? null
   const crystalB = crystals.find((c) => c.id === idB) ?? null
 
-  const FEATURE_KEYS = ['brightness', 'length', 'linearity', 'curvature', 'scatterScore', 'noiseScore', 'rarityScore'] as const
+  const FEATURE_KEYS = ['brightness', 'length', 'width', 'linearity', 'curvature', 'scatterScore', 'clusterScore', 'noiseScore', 'rarityScore'] as const
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
@@ -54,7 +57,7 @@ export function LabPage({ crystals, navigate }: LabPageProps) {
                     >
                       {crystals.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.pipelineResult.activatedNodes[0]?.label.replace(/_/g, ' ')} · {new Date(c.createdAt).toLocaleString()}
+                          {c.morphologyCandidate.label} · {new Date(c.createdAt).toLocaleString()}
                         </option>
                       ))}
                     </select>
@@ -66,6 +69,25 @@ export function LabPage({ crystals, navigate }: LabPageProps) {
 
             {crystalA && crystalB && (
               <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+                  {[crystalA, crystalB].map((crystal, i) => (
+                    <div key={`${i}-${crystal.id}`}>
+                      <OverlayCanvas
+                        rawImageUri={crystal.rawImageUri}
+                        hypotheses={buildOverlayHypothesis(crystal.features, crystal.pipelineResult.input.thresholdSignal)}
+                        thresholdSignal={crystal.pipelineResult.input.thresholdSignal}
+                        showOverlay
+                        width={300}
+                        height={225}
+                      />
+                      <div className="mt-2"><MeasuredSourceBadge source={crystal.measuredSource} /></div>
+                    </div>
+                  ))}
+                </div>
+                {crystalA.pipelineResult.input.analysisVersion !== crystalB.pipelineResult.input.analysisVersion && (
+                  <p className="mb-3 text-amber-200 text-sm">These events were measured by different analysis versions, so their numbers are not directly comparable.</p>
+                )}
+
                 {/* Feature comparison */}
                 <div className="bg-slate-800 border border-slate-700 rounded-lg overflow-hidden mb-4">
                   <div className="grid grid-cols-3 border-b border-slate-700 text-xs">
@@ -76,20 +98,22 @@ export function LabPage({ crystals, navigate }: LabPageProps) {
                   {FEATURE_KEYS.map((k) => {
                     const a = crystalA.features[k]
                     const b = crystalB.features[k]
-                    const diff = Math.abs(a - b)
-                    const highlight = diff > 0.3 ? 'bg-amber-900/20' : ''
+                    const isMeasured = (c: ObservationCrystal) => !c.pipelineResult.input.unmeasuredFeatures?.includes(k)
+                    const show = (c: ObservationCrystal, value: number) => (isMeasured(c) ? value.toFixed(3) : 'not measured')
+                    const comparable = isMeasured(crystalA) && isMeasured(crystalB)
+                    const highlight = comparable && Math.abs(a - b) > 0.3 ? 'bg-amber-900/20' : ''
                     return (
                       <div key={k} className={`grid grid-cols-3 border-b border-slate-700/50 text-xs ${highlight}`}>
                         <div className="px-3 py-1.5 text-slate-400 font-mono">{k}</div>
-                        <div className="px-3 py-1.5 text-slate-300 font-mono text-center">{a.toFixed(3)}</div>
-                        <div className="px-3 py-1.5 text-slate-300 font-mono text-center">{b.toFixed(3)}</div>
+                        <div className="px-3 py-1.5 text-slate-300 font-mono text-center">{show(crystalA, a)}</div>
+                        <div className="px-3 py-1.5 text-slate-300 font-mono text-center">{show(crystalB, b)}</div>
                       </div>
                     )
                   })}
                 </div>
 
                 {/* Guide comparison */}
-                <div className="grid grid-cols-2 gap-4 mb-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                   {[
                     { label: 'A', crystal: crystalA },
                     { label: 'B', crystal: crystalB },
@@ -97,7 +121,7 @@ export function LabPage({ crystals, navigate }: LabPageProps) {
                     <div key={label}>
                       <div className="flex items-center gap-2 mb-2">
                         <span className="text-slate-300 text-sm font-semibold">Event {label}</span>
-                        <ConfidenceBadge value={crystal.pipelineResult.stateVector.confidence} label="conf" />
+                        <ConfidenceBadge value={crystal.pipelineResult.stateVector.confidence} label="confidence" />
                       </div>
                       <GuidePanel guide={crystal.guideBundle} compact />
                     </div>
@@ -114,21 +138,8 @@ export function LabPage({ crystals, navigate }: LabPageProps) {
                     ].map(({ label, crystal }) => (
                       <div key={label}>
                         <p className="text-slate-400 font-semibold mb-1">Event {label}</p>
-                        <div className="flex flex-wrap gap-1 mb-1">
-                          {crystal.homeCheck.cautionUp && (
-                            <span className="bg-red-900/40 text-red-300 border border-red-800/40 px-1.5 py-0.5 rounded text-xs">cautionUp</span>
-                          )}
-                          {crystal.homeCheck.softenClaim && (
-                            <span className="bg-amber-900/40 text-amber-300 border border-amber-800/40 px-1.5 py-0.5 rounded text-xs">softenClaim</span>
-                          )}
-                          {crystal.homeCheck.holdAsInteresting && (
-                            <span className="bg-blue-900/40 text-blue-300 border border-blue-800/40 px-1.5 py-0.5 rounded text-xs">holdAsInteresting</span>
-                          )}
-                          {crystal.homeCheck.keepAsStrongCandidate && (
-                            <span className="bg-green-900/40 text-green-300 border border-green-800/40 px-1.5 py-0.5 rounded text-xs">keepAsStrongCandidate</span>
-                          )}
-                        </div>
-                        <div className="text-slate-600 space-y-0.5">
+                        <div className="mb-2"><HomeCheckChips homeCheck={crystal.homeCheck} /></div>
+                        <div className="text-slate-400 space-y-0.5">
                           {crystal.homeCheck.reasons.slice(0, 2).map((r, i) => (
                             <p key={i}>• {r}</p>
                           ))}
@@ -136,18 +147,6 @@ export function LabPage({ crystals, navigate }: LabPageProps) {
                       </div>
                     ))}
                   </div>
-                </div>
-
-                {/* Notes */}
-                <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
-                  <p className="text-slate-500 text-xs uppercase tracking-wide mb-2">Comparison Notes</p>
-                  <textarea
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Add comparison notes here..."
-                    rows={3}
-                    className="w-full bg-slate-900 border border-slate-700 text-slate-300 text-sm px-3 py-2 rounded resize-none focus:outline-none focus:border-slate-500"
-                  />
                 </div>
               </>
             )}

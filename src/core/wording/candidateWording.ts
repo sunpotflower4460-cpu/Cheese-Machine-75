@@ -7,6 +7,8 @@ export type CandidateWordingInput = {
   measuredSource: MeasuredSource
   homeCheck: ObservationHomeCheck
   calibrationStatus?: string
+  /** Inferred artifact risk (0–1) */
+  artifactRisk?: number
 }
 
 export type CandidateWordingOutput = {
@@ -22,7 +24,8 @@ const HIGH_ARTIFACT_FLAGS: DataQualityFlag[] = [
   'light-leak-suspected',
   'frame-too-bright',
   'device-moving',
-  'compression-risk',
+  'recurring-location',
+  'many-isolated-pixels',
 ]
 
 function getCandidateLabel(morphology?: MorphologyClass): string {
@@ -47,24 +50,30 @@ function getMeasuredSummary(measuredSource: MeasuredSource): string {
     case 'calibrated-pixel':
       return 'from bright pixels with calibration applied'
     case 'temporal-difference':
-      return 'from frame-to-frame bright pixel differences'
+      return 'from bright pixels that were absent in the preceding frame'
     case 'external-agent':
       return 'from an external analysis source'
   }
 }
 
 function isCalibrated(input: CandidateWordingInput): boolean {
-  return input.measuredSource === 'calibrated-pixel'
-    || input.qualityFlags.includes('calibrated-session')
-    || input.calibrationStatus === 'applied'
+  return input.qualityFlags.includes('calibrated-session') || input.calibrationStatus === 'applied'
 }
 
 function hasHighArtifactRisk(input: CandidateWordingInput): boolean {
   return input.qualityFlags.some((flag) => HIGH_ARTIFACT_FLAGS.includes(flag))
-    || input.homeCheck.reasons.some((reason) => reason.toLowerCase().includes('artifact'))
+    || (input.artifactRisk ?? 0) > 0.5
 }
 
+const NOT_PROOF = 'This is not proof of particle or cosmic-ray detection.'
+
 export function candidateWording(input: CandidateWordingInput): CandidateWordingOutput {
+  if (input.qualityFlags.includes('no-candidate')) {
+    const summarySentence = 'No candidate rose above the detection threshold in this frame.'
+    const cautionSentence = 'An empty frame is a normal result; it does not mean the sensor or setup failed.'
+    return { shortLabel: 'no candidate', summarySentence, cautionSentence, publicShareText: `${summarySentence} ${cautionSentence}` }
+  }
+
   const shortLabel = getCandidateLabel(input.morphology)
   const summarySentence = `This frame contains a ${shortLabel} measured ${getMeasuredSummary(input.measuredSource)}.`
   const placeholder = shouldCapClaimStrength(input.measuredSource)
@@ -78,12 +87,12 @@ export function candidateWording(input: CandidateWordingInput): CandidateWording
   } else if (artifactRisk) {
     cautionSentence = 'Artifact risk is high, so this event requires recheck and should stay unconfirmed.'
   } else if (!calibrated) {
-    cautionSentence = 'Because this session was not calibrated, save this as interesting but unconfirmed.'
+    cautionSentence = 'Because no valid dark calibration applies, treat this as interesting but unconfirmed.'
   } else if (input.homeCheck.softenClaim || input.homeCheck.cautionUp) {
     cautionSentence = 'Calibration helps, but this remains a candidate and needs careful recheck.'
   }
 
-  const publicShareText = `${summarySentence} ${cautionSentence} This is not proof of particle or cosmic-ray detection.`
+  const publicShareText = `${summarySentence} ${cautionSentence} ${NOT_PROOF}`
 
   return {
     shortLabel,

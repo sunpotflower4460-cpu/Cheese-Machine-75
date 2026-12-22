@@ -1,4 +1,5 @@
 import type {
+  DataQualityFlag,
   EventFeatures,
   ObservationBinding,
   ObservationNode,
@@ -13,6 +14,10 @@ export type ObservationStateVectorMappingInput = {
   bindings: ObservationBinding[]
   patterns: ObservationPattern[]
   features: EventFeatures
+  unmeasured?: Array<keyof EventFeatures>
+  qualityFlags?: DataQualityFlag[]
+  /** Fraction of the primary candidate on known bad pixels; undefined when no calibration was applied */
+  hotPixelOverlap?: number
 }
 
 /**
@@ -27,6 +32,9 @@ export function buildObservationStateVector({
   bindings,
   patterns,
   features,
+  unmeasured = [],
+  qualityFlags = [],
+  hotPixelOverlap,
 }: ObservationStateVectorMappingInput): { stateVector: ObservationStateVector; contributions: StateContributionMap; debugNotes: string[] } {
   const hasNode = (id: string) => nodes.some((node) => node.id === id)
   const nodeLabel = (id: string) => nodes.find((n) => n.id === id)?.label ?? id
@@ -53,7 +61,7 @@ export function buildObservationStateVector({
     particleLikelihood: 0.3,
     noiseLevel: features.noiseScore,
     raritySignal: features.rarityScore,
-    geometryClarity: features.linearity * 0.6 + (1 - features.curvature) * 0.4,
+    geometryClarity: unmeasured.includes('length') ? 0 : features.linearity * 0.6 + (1 - features.curvature) * 0.4,
     claimStrength: 0.3,
     caution: 0.3,
   }
@@ -62,7 +70,7 @@ export function buildObservationStateVector({
   addContribution('artifactRisk', { sourceType: 'feature', sourceId: 'noiseScore', label: 'Noise score', weight: stateVector.artifactRisk, reason: 'Higher noise raises perceived artifact risk.' })
   addContribution('particleLikelihood', { sourceType: 'feature', sourceId: 'prior', label: 'Baseline particle prior', weight: stateVector.particleLikelihood, reason: 'Neutral prior before evidence.' })
   addContribution('noiseLevel', { sourceType: 'feature', sourceId: 'noiseScore', label: 'Noise score', weight: features.noiseScore, reason: 'Measured noise level.' })
-  addContribution('raritySignal', { sourceType: 'feature', sourceId: 'rarityScore', label: 'Rarity score', weight: features.rarityScore, reason: 'Measured rarity contributes directly to raritySignal.' })
+  addContribution('raritySignal', { sourceType: 'feature', sourceId: 'rarityScore', label: 'Rarity score', weight: features.rarityScore, reason: unmeasured.includes('rarityScore') ? 'Not measured: too few comparable observations. Contributes nothing.' : 'Rarity vs. the archive contributes directly to raritySignal.' })
   addContribution('geometryClarity', { sourceType: 'feature', sourceId: 'linearity', label: 'Linearity', weight: features.linearity, reason: 'Higher linearity clarifies geometry.' })
   addContribution('geometryClarity', { sourceType: 'feature', sourceId: 'curvature', label: 'Curvature', weight: 1 - features.curvature, reason: 'Lower curvature keeps tracks easy to follow.' })
   addContribution('claimStrength', { sourceType: 'feature', sourceId: 'prior', label: 'Baseline claim prior', weight: stateVector.claimStrength, reason: 'Conservative claim baseline.' })
@@ -111,6 +119,34 @@ export function buildObservationStateVector({
     stateVector.confidence += 0.1
     addContribution('claimStrength', { sourceType: 'node', sourceId: 'archive_worthy', label: nodeLabel('archive_worthy'), weight: 0.15, reason: 'Archive-worthy signals allow stronger claims.' })
     addContribution('confidence', { sourceType: 'node', sourceId: 'archive_worthy', label: nodeLabel('archive_worthy'), weight: 0.1, reason: 'Archive-worthy classification increases confidence.' })
+  }
+
+  // Quality evidence acts on the state itself, so every later layer sees it.
+  const addFlagEffect = (flag: DataQualityFlag, label: string, artifactRisk: number, confidence: number, reason: string) => {
+    if (!qualityFlags.includes(flag)) return
+    stateVector.artifactRisk += artifactRisk
+    stateVector.confidence += confidence
+    stateVector.caution += artifactRisk / 2
+    addContribution('artifactRisk', { sourceType: 'feature', sourceId: flag, label, weight: artifactRisk, reason })
+    addContribution('confidence', { sourceType: 'feature', sourceId: flag, label, weight: confidence, reason })
+    addContribution('caution', { sourceType: 'feature', sourceId: flag, label, weight: artifactRisk / 2, reason })
+  }
+  if (hotPixelOverlap !== undefined && hotPixelOverlap > 0) {
+    const weight = Number((hotPixelOverlap * 0.5).toFixed(3))
+    stateVector.artifactRisk += weight
+    addContribution('artifactRisk', { sourceType: 'feature', sourceId: 'hotPixelOverlap', label: 'Hot-pixel overlap', weight, reason: 'Share of the candidate lying on pixels known to be hot or unstable.' })
+  }
+  addFlagEffect('recurring-location', 'Recurring location', 0.4, -0.2, 'The same place flashed repeatedly in one session.')
+  addFlagEffect('many-isolated-pixels', 'Many isolated spots', 0.2, -0.1, 'Many separate bright spots suggest sensor noise.')
+  addFlagEffect('light-leak-suspected', 'Light leak suspected', 0.2, -0.15, 'The background is not dark.')
+  addFlagEffect('frame-too-bright', 'Frame too bright', 0.3, -0.25, 'Ordinary light dominates the frame.')
+  addFlagEffect('low-signal', 'Low signal', 0.1, -0.1, 'The signal is barely above the background.')
+  if (qualityFlags.includes('no-candidate')) {
+    // There is no event to be confident about.
+    for (const key of ['confidence', 'particleLikelihood', 'claimStrength'] as const) {
+      stateVector[key] = 0
+      contributions[key] = [{ sourceType: 'feature', sourceId: 'no-candidate', label: 'No candidate found', weight: 0, reason: 'Nothing rose above the detection threshold.' }]
+    }
   }
 
   patterns.forEach((pattern) => {

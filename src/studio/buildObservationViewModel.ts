@@ -48,12 +48,6 @@ export type ObservationMappingFlowStep = {
   target: ObservationMappingFlowStep['id']
 }
 
-export type ObservationFeatureItem = {
-  key: string
-  label: string
-  value: number
-}
-
 export type ObservationStateVectorItem = {
   key: keyof ObservationStateVector
   label: string
@@ -70,7 +64,6 @@ export type ObservationViewModel = {
   revisionCards: Array<{ id: string; timestamp: string; note: string; trigger: string }>
   internalProcessLines: ObservationInternalLine[]
   mappingFlow: ObservationMappingFlowStep[]
-  features: ObservationFeatureItem[]
   stateVectorItems: ObservationStateVectorItem[]
   flowBlurb: string
   overlayHints: string[]
@@ -136,28 +129,10 @@ export function buildObservationViewModel(
     { stage: 'Guide', content: guide.quickGuide.slice(0, 80) + '...' },
   ]
 
-  const featureLabels: Record<string, string> = {
-    brightness: 'Brightness',
-    length: 'Length',
-    width: 'Width',
-    linearity: 'Linearity',
-    curvature: 'Curvature',
-    scatterScore: 'Scatter',
-    clusterScore: 'Cluster',
-    rarityScore: 'Rarity',
-    noiseScore: 'Noise',
-  }
-
-  const features = Object.entries(result.input.features).map(([key, value]) => ({
-    key,
-    label: featureLabels[key] ?? key,
-    value,
-  }))
-
   const stateLabels: Record<keyof ObservationStateVector, string> = {
     confidence: 'Confidence',
     artifactRisk: 'Artifact risk',
-    particleLikelihood: 'Particle likelihood',
+    particleLikelihood: 'Track-like shape',
     noiseLevel: 'Noise level',
     raritySignal: 'Rarity signal',
     geometryClarity: 'Geometry clarity',
@@ -202,18 +177,13 @@ export function buildObservationViewModel(
     .join(' → ')
 
   const overlayHints: string[] = []
-  if (result.activatedNodes.some((n) => n.id === 'simulation_recommended')) {
-    overlayHints.push('Simulation overlay recommended for this event.')
-  }
-  if (result.activatedNodes.some((n) => n.id === 'linear_trace')) {
-    overlayHints.push('A predicted straight-line overlay is available.')
-  }
-  if (result.activatedNodes.some((n) => n.id === 'curved_track')) {
-    overlayHints.push('A simulated curved-track overlay is available.')
-  }
+  const track = result.input.thresholdSignal?.detectedTracks?.[0]
+  if (track) overlayHints.push('Green line: measured centreline of the main candidate.')
+  if (result.input.features.linearity > 0.5) overlayHints.push('Blue dashes: where the shape would continue if it were a straight line (inferred).')
+  if (result.input.features.curvature > 0.3) overlayHints.push('Amber dots: a model arc with the same bend, for comparison (simulated).')
 
   // Use saved morphologyCandidate if available; otherwise classify on the fly
-  const morphologyCandidate = crystal?.morphologyCandidate ?? classifyMorphology(result.input.features)
+  const morphologyCandidate = crystal?.morphologyCandidate ?? classifyMorphology(result.input)
 
   return {
     summaryCard,
@@ -224,7 +194,6 @@ export function buildObservationViewModel(
     revisionCards,
     internalProcessLines,
     mappingFlow,
-    features,
     stateVectorItems,
     flowBlurb,
     overlayHints,

@@ -1,21 +1,32 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Route } from '../../App'
-import type { DataQualityFlag, ObservationCrystal } from '../../types/observation'
+import type { ObservationCrystal, ObservationSession, UserReview } from '../../types/observation'
 import { NavBar } from '../components/NavBar'
 import { GuidePanel } from '../components/GuidePanel'
 import { OverlayCanvas } from '../components/OverlayCanvas'
 import { RevisionTimeline } from '../components/RevisionTimeline'
 import { ConfidenceBadge } from '../components/ConfidenceBadge'
 import { buildOverlayHypothesis } from '../../core/simulation/buildOverlayHypothesis'
-import { EventCard } from '../components/EventCard'
 import { Layers, ChevronLeft, Tag, Cpu, AlertTriangle, Upload, Camera } from 'lucide-react'
 import { MeasuredSourceBadge } from '../components/MeasuredSourceBadge'
 import { AnalysisProvenanceCard } from '../components/AnalysisProvenanceCard'
 import { classifyMorphology } from '../../core/morphology/classifyMorphology'
+import { findSimilarCrystals, latestReview, summarizeSimilar, vectorFromCrystal } from '../../core/memory/similarCrystals'
+import { needsRecheck, REVIEW_LABELS } from '../../core/revision/review'
+import { FeatureGrid } from '../components/FeatureGrid'
+import { HomeCheckChips } from '../components/HomeCheckChips'
+import { QualityFlags } from '../components/QualityFlags'
+import { ReviewForm } from '../components/ReviewForm'
+import { SessionStats } from '../components/SessionStats'
+import { SimilarCrystalsCard } from '../components/SimilarCrystalsCard'
 
 type EventDetailPageProps = {
   crystal: ObservationCrystal | null
   crystals: ObservationCrystal[]
+  sessions: ObservationSession[]
+  onReview: (crystalId: string, review: UserReview) => Promise<void>
+  onDelete: (id: string) => Promise<void>
+  onOpenStudio: (id: string) => void
   navigate: (to: Route) => void
   navigateToEvent: (id: string) => void
 }
@@ -23,31 +34,17 @@ type EventDetailPageProps = {
 /** Crystal detail tabs aligned to the 4 observation layers */
 type Tab = 'raw' | 'measured' | 'inferred' | 'revised'
 
-const QUALITY_FLAG_LABELS: Record<DataQualityFlag, string> = {
-  'placeholder-measurement': 'Placeholder measurement',
-  'baseline-missing': 'Baseline missing',
-  'calibration-stale': 'Calibration stale',
-  'light-leak-suspected': 'Light leak suspected',
-  'frame-too-bright': 'Frame too bright',
-  'low-signal': 'Low signal',
-  'hot-pixel-overlap-high': 'Hot-pixel overlap high',
-  'thermal-noise-high': 'Thermal noise high',
-  'device-moving': 'Device moving',
-  'compression-risk': 'Compression risk',
-  'good-dark-frame': 'Good dark frame',
-  'stable-device': 'Stable device',
-  'calibrated-session': 'Calibrated session',
-}
-
-const POSITIVE_QUALITY_FLAGS: Set<DataQualityFlag> = new Set([
-  'good-dark-frame',
-  'stable-device',
-  'calibrated-session',
-])
-
-export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }: EventDetailPageProps) {
+export function EventDetailPage({
+  crystal, crystals, sessions, onReview, onDelete, onOpenStudio, navigate, navigateToEvent,
+}: EventDetailPageProps) {
   const [tab, setTab] = useState<Tab>('raw')
   const [showOverlay, setShowOverlay] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  // Recomputed on every visit: the archive and its reviews keep growing after this event was saved.
+  const similar = useMemo(
+    () => (crystal ? findSimilarCrystals(vectorFromCrystal(crystal), crystals, { excludeId: crystal.id }) : []),
+    [crystal, crystals],
+  )
 
   if (!crystal) {
     return (
@@ -65,22 +62,33 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
 
   const overlays = buildOverlayHypothesis(crystal.features, crystal.pipelineResult.input.thresholdSignal)
   const sv = crystal.pipelineResult.stateVector
-  const similarCrystals = crystal.memoryLinks.map((id) => crystals.find((c) => c.id === id)).filter((c): c is ObservationCrystal => c !== undefined)
   const sourceLabel = crystal.sourceType ?? 'sample'
   const isUploaded = sourceLabel === 'uploaded-image'
   const isCamera = sourceLabel === 'camera'
   // Use saved morphologyCandidate if available; otherwise classify on the fly
-  const morphologyCandidate = crystal.morphologyCandidate ?? classifyMorphology(crystal.features)
+  const morphologyCandidate = crystal.morphologyCandidate ?? classifyMorphology({ features: crystal.features })
   const qualityAssessment = crystal.pipelineResult.qualityAssessment ?? { flags: [], notes: [] }
-  const qualityFlags = qualityAssessment.flags
-  const qualityWarnings = qualityFlags.filter((flag) => !POSITIVE_QUALITY_FLAGS.has(flag))
-  const qualitySupports = qualityFlags.filter((flag) => POSITIVE_QUALITY_FLAGS.has(flag))
+  const review = latestReview(crystal)
+  const recheck = needsRecheck(crystal)
+  const { input } = crystal.pipelineResult
+  const session = sessions.find((x) => x.id === crystal.observationSessionId)
+  const similarContext = summarizeSimilar(similar)
+
+  const handleDelete = async () => {
+    if (!window.confirm('Delete this crystal from this device? This cannot be undone.')) return
+    try {
+      await onDelete(crystal.id)
+      navigate('/archive')
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : String(error))
+    }
+  }
 
   const TABS: Array<{ id: Tab; label: string; layerNote: string }> = [
-    { id: 'raw', label: 'Raw', layerNote: 'Raw sensor capture: source image + capture context (no processing applied)' },
-    { id: 'measured', label: 'Measured', layerNote: 'Directly measured from raw input: extracted features only — Geometry / Shape / Noise / Rarity (M2)' },
+    { id: 'raw', label: 'Raw', layerNote: 'The source image and how it was captured, unmodified' },
+    { id: 'measured', label: 'Measured', layerNote: 'Directly measured from raw input: extracted features and measurement quality (M2–M3)' },
     { id: 'inferred', label: 'Inferred', layerNote: 'Pipeline conclusions from measured data: nodes, bindings, patterns, state vector, caution check, guide bundle, overlay hypotheses (M4–M10)' },
-    { id: 'revised', label: 'Revised', layerNote: 'Post-evaluation: revision history, memory links, recheck flags, similar events' },
+    { id: 'revised', label: 'Revised', layerNote: 'Added later: your reviews, revision history, and similar events. Nothing here changes the other layers.' },
   ]
 
   return (
@@ -101,12 +109,12 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
         <div className="flex items-start justify-between mb-4">
           <div>
             <h1 className="text-lg font-bold text-white">
-              {crystal.pipelineResult.activatedNodes[0]?.label.replace(/_/g, ' ') ?? 'Event Detail'}
+              {morphologyCandidate.label}
             </h1>
             <p className="text-slate-500 text-xs font-mono mt-0.5">{crystal.id}</p>
           </div>
           <div className="flex gap-2">
-            <ConfidenceBadge value={sv.confidence} label="conf" size="md" />
+            <ConfidenceBadge value={sv.confidence} label="confidence" size="md" />
           </div>
         </div>
 
@@ -154,11 +162,20 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
             <div className="bg-slate-800 border border-slate-700 rounded-lg p-3 text-xs">
               <div className="flex justify-between mb-1">
                 <span className="text-slate-500 uppercase tracking-wide">Recheck</span>
-                <span className={crystal.recheckFlag ? 'text-amber-400' : 'text-green-400'}>
-                  {crystal.recheckFlag ? '⚠ Flagged' : '✓ Clear'}
+                <span className={recheck ? 'text-amber-300' : 'text-slate-300'}>
+                  {recheck ? 'Needed' : 'Not pending'}
                 </span>
               </div>
-              <p className="text-slate-600 text-xs">See the <span className="text-slate-400">Raw</span> tab for capture context, <span className="text-slate-400">Measured</span> for features.</p>
+              <p className="text-slate-400 text-xs">
+                {review ? `Latest review: ${REVIEW_LABELS[review.label].label}` : 'Not reviewed yet.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <button onClick={() => onOpenStudio(crystal.id)} className="rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 text-slate-200">Open in Studio</button>
+              <button onClick={handleDelete} className="rounded bg-slate-800 hover:bg-red-900/50 border border-slate-700 px-3 py-1.5 text-red-300">Delete</button>
+            </div>
+            {deleteError && <p role="alert" className="text-red-300 text-xs">Not deleted: {deleteError}</p>}
+            <div>
             </div>
           </div>
         </div>
@@ -216,9 +233,9 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
               {isUploaded ? (
                 <p>User-uploaded image — used as Raw observation input.</p>
               ) : isCamera ? (
-                <p>Captured via browser camera — single frame frozen as Raw observation input.</p>
+                <p>Captured via browser camera — the frame as the browser delivered it, stored without loss.</p>
               ) : (
-                <p>Raw sensor capture — no processing applied.</p>
+                <p>Hand-drawn example image, not a sensor capture.</p>
               )}
               <p>Use the <span className="text-slate-300">Measured</span> tab to see extracted features.</p>
               <p>Use the <span className="text-slate-300">Inferred</span> tab to see the guide and patterns.</p>
@@ -250,7 +267,7 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-slate-500">Exposure</dt>
-                  <dd className="text-slate-300 font-mono">{crystal.pipelineResult.input.context.exposureMs}ms</dd>
+                  <dd className="text-slate-300 font-mono">{input.context.exposureMs > 0 ? `${input.context.exposureMs} ms` : 'not reported by the camera'}</dd>
                 </div>
                 {crystal.pipelineResult.input.notes && (
                   <div className="flex justify-between">
@@ -260,6 +277,17 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
                 )}
               </dl>
             </div>
+            {session ? (
+              <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
+                <p className="text-slate-400 text-xs uppercase tracking-wide mb-1">Observation session</p>
+                <p className="text-slate-400 text-xs mb-2">
+                  {new Date(session.startedAt).toLocaleString()} · {session.targetFps} samples per second · {session.status}
+                </p>
+                <SessionStats session={session} />
+              </div>
+            ) : crystal.observationSessionId && (
+              <p className="text-slate-400 text-xs">The record of the session this came from is not on this device.</p>
+            )}
           </div>
         )}
 
@@ -280,32 +308,7 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
                 <AlertTriangle size={11} className="text-amber-400" /> Data Quality Flags
               </p>
 
-              {qualityWarnings.length > 0 && (
-                <div className="mb-2">
-                  <p className="text-amber-300 text-[11px] uppercase tracking-wide mb-1">Warnings</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {qualityWarnings.map((flag) => (
-                      <span key={flag} className="text-xs bg-amber-900/30 text-amber-200 border border-amber-700/40 px-2 py-0.5 rounded">
-                        {QUALITY_FLAG_LABELS[flag]}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {qualitySupports.length > 0 && (
-                <div className="mb-2">
-                  <p className="text-green-300 text-[11px] uppercase tracking-wide mb-1">Modest support only</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {qualitySupports.map((flag) => (
-                      <span key={flag} className="text-xs bg-green-900/30 text-green-200 border border-green-700/40 px-2 py-0.5 rounded">
-                        {QUALITY_FLAG_LABELS[flag]}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
+              <QualityFlags flags={qualityAssessment.flags} />
               {qualityAssessment.notes.length > 0 ? (
                 <ul className="space-y-0.5">
                   {qualityAssessment.notes.map((note, i) => (
@@ -339,63 +342,29 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
               </div>
             )}
 
-            {/* Geometry / Shape Features */}
-            <div className="bg-slate-800 border border-slate-700 rounded-lg overflow-hidden">
-              <div className="px-3 pt-3 pb-2 border-b border-slate-700">
-                <p className="text-slate-400 text-xs uppercase tracking-wide font-semibold">Geometry / Shape Features</p>
-                <p className="text-slate-600 text-xs mt-0.5">Physical dimensions and track characteristics</p>
-              </div>
-              <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {[
-                  { key: 'brightness', label: 'Brightness', desc: 'Overall brightness level', value: crystal.features.brightness },
-                  { key: 'length', label: 'Length', desc: 'Normalized track length', value: crystal.features.length },
-                  { key: 'width', label: 'Width', desc: 'Normalized track width', value: crystal.features.width },
-                  { key: 'linearity', label: 'Linearity', desc: 'How straight the track is', value: crystal.features.linearity },
-                  { key: 'curvature', label: 'Curvature', desc: 'How curved the track is', value: crystal.features.curvature },
-                ].map(({ key, label, desc, value }) => (
-                  <div key={key} className="bg-slate-900/60 border border-slate-700 rounded-md p-3">
-                    <div className="flex items-start justify-between mb-1">
-                      <div className="flex-1">
-                        <p className="text-slate-300 text-xs font-semibold">{label}</p>
-                        <p className="text-slate-600 text-[10px] mt-0.5">{desc}</p>
-                      </div>
-                      <span className="text-slate-200 font-mono text-sm ml-2">{value.toFixed(3)}</span>
+            {input.temporal && (
+              <div className="bg-slate-800 border border-slate-700 rounded-lg p-3 text-xs">
+                <p className="text-slate-400 uppercase tracking-wide mb-2">Compared with the previous frame</p>
+                <dl className="space-y-1">
+                  {([
+                    ['Signal absent before', `${Math.round(input.temporal.transientScore * 100)}%`],
+                    ['Mean brightness there', `${input.temporal.previousMean} → ${input.temporal.currentMean}`],
+                    ['Time between frames', `${input.temporal.frameGapMs} ms`],
+                    ['Rest of the frame that changed', `${(input.temporal.globalChangeRatio * 100).toFixed(3)}%`],
+                    ['Further flashes at this place', String(input.temporal.recurrenceCount)],
+                  ] as Array<[string, string]>).map(([label, value]) => (
+                    <div key={label} className="flex justify-between gap-3">
+                      <dt className="text-slate-400">{label}</dt><dd className="text-slate-200 font-mono">{value}</dd>
                     </div>
-                    <div className="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden mt-2">
-                      <div className="h-full bg-green-500 rounded-full" style={{ width: `${Math.round(value * 100)}%` }} />
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </dl>
+                <p className="text-slate-500 mt-2">Derived from two frames. The stored raw image is the current frame only.</p>
               </div>
-            </div>
+            )}
 
-            {/* Noise / Rarity Features */}
-            <div className="bg-slate-800 border border-slate-700 rounded-lg overflow-hidden">
-              <div className="px-3 pt-3 pb-2 border-b border-slate-700">
-                <p className="text-slate-400 text-xs uppercase tracking-wide font-semibold">Noise / Rarity Features</p>
-                <p className="text-slate-600 text-xs mt-0.5">Signal quality and uniqueness indicators</p>
-              </div>
-              <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {[
-                  { key: 'scatterScore', label: 'Scatter Score', desc: 'Degree of signal scatter', value: crystal.features.scatterScore },
-                  { key: 'clusterScore', label: 'Cluster Score', desc: 'Density of signal clustering', value: crystal.features.clusterScore },
-                  { key: 'rarityScore', label: 'Rarity Score', desc: 'Unusualness vs baseline', value: crystal.features.rarityScore },
-                  { key: 'noiseScore', label: 'Noise Score', desc: 'Estimated noise level', value: crystal.features.noiseScore },
-                ].map(({ key, label, desc, value }) => (
-                  <div key={key} className="bg-slate-900/60 border border-slate-700 rounded-md p-3">
-                    <div className="flex items-start justify-between mb-1">
-                      <div className="flex-1">
-                        <p className="text-slate-300 text-xs font-semibold">{label}</p>
-                        <p className="text-slate-600 text-[10px] mt-0.5">{desc}</p>
-                      </div>
-                      <span className="text-slate-200 font-mono text-sm ml-2">{value.toFixed(3)}</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden mt-2">
-                      <div className="h-full bg-amber-500 rounded-full" style={{ width: `${Math.round(value * 100)}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
+            <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
+              <p className="text-slate-400 text-xs uppercase tracking-wide mb-3">Features</p>
+              <FeatureGrid features={crystal.features} input={input} />
             </div>
 
             <div className="bg-slate-900/60 border border-slate-700 rounded-md p-2">
@@ -418,43 +387,15 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
                 <p className="text-slate-600 text-[10px]">Feature → Node (Inferred)</p>
               </div>
               <div className="space-y-2">
-                {crystal.pipelineResult.activatedNodes.map((n) => {
-                  // Map features to nodes based on common relationships
-                  const relatedFeatures: string[] = []
-                  if (n.id === 'linear_trace' && crystal.features.linearity > 0.5) relatedFeatures.push('linearity')
-                  if (n.id === 'curved_track' && crystal.features.curvature > 0.4) relatedFeatures.push('curvature')
-                  if (n.id === 'clustered_flash' && crystal.features.clusterScore > 0.4) relatedFeatures.push('clusterScore')
-                  if (n.id === 'scattered_flash' && crystal.features.scatterScore > 0.4) relatedFeatures.push('scatterScore')
-                  if (n.id === 'bright_spot' && crystal.features.brightness > 0.6) relatedFeatures.push('brightness')
-                  if (n.id === 'dim_trace' && crystal.features.brightness < 0.4) relatedFeatures.push('brightness')
-                  if (n.id === 'artifact_candidate' && crystal.features.noiseScore > 0.5) relatedFeatures.push('noiseScore')
-                  if (n.id === 'rare_candidate' && crystal.features.rarityScore > 0.6) relatedFeatures.push('rarityScore')
-
-                  return (
-                    <div key={n.id} className="bg-slate-900/60 border border-slate-700 rounded-md p-2">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-slate-300 text-xs font-mono">{n.label.replace(/_/g, ' ')}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-slate-600 text-xs">{n.category}</span>
-                          <div className="w-16 h-1 bg-slate-700 rounded-full overflow-hidden">
-                            <div className="h-full bg-blue-500" style={{ width: `${Math.round(n.value * 100)}%` }} />
-                          </div>
-                          <span className="text-xs text-slate-400 font-mono w-8 text-right">{(n.value * 100).toFixed(0)}%</span>
-                        </div>
-                      </div>
-                      {relatedFeatures.length > 0 && (
-                        <div className="flex items-center gap-1 mt-1">
-                          <span className="text-slate-600 text-[10px]">driven by:</span>
-                          {relatedFeatures.map((f) => (
-                            <span key={f} className="text-blue-400 text-[10px] bg-blue-900/30 px-1.5 py-0.5 rounded border border-blue-700/30">
-                              {f}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                {crystal.pipelineResult.activatedNodes.map((n) => (
+                  <div key={n.id} className="bg-slate-900/60 border border-slate-700 rounded-md p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-200 text-xs font-mono">{n.label.replace(/_/g, ' ')}</span>
+                      <span className="text-xs text-slate-400 font-mono">{n.category} {(n.value * 100).toFixed(0)}%</span>
                     </div>
-                  )
-                })}
+                    <p className="text-slate-500 text-[11px] mt-1">Because: {n.reasons.join('; ')}</p>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -492,7 +433,7 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
               </div>
               <div className="bg-amber-900/20 border border-amber-800/30 rounded p-2 space-y-1">
                 {morphologyCandidate.cautionNotes.map((n, i) => (
-                  <p key={i} className="text-amber-300 text-xs">⚠ {n}</p>
+                  <p key={i} className="text-amber-300 text-xs">{n}</p>
                 ))}
               </div>
             </div>
@@ -518,20 +459,7 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
               <p className="text-slate-500 text-xs uppercase tracking-wide mb-2 flex items-center gap-1">
                 <AlertTriangle size={11} className="text-amber-400" /> Caution Check <span className="text-slate-600 text-[10px] ml-1">[M8 — Inferred]</span>
               </p>
-              <div className="flex flex-wrap gap-2 mb-2">
-                {crystal.homeCheck.cautionUp && (
-                  <span className="text-xs bg-red-900/40 text-red-300 border border-red-800/40 px-2 py-0.5 rounded">cautionUp</span>
-                )}
-                {crystal.homeCheck.softenClaim && (
-                  <span className="text-xs bg-amber-900/40 text-amber-300 border border-amber-800/40 px-2 py-0.5 rounded">softenClaim</span>
-                )}
-                {crystal.homeCheck.holdAsInteresting && (
-                  <span className="text-xs bg-blue-900/40 text-blue-300 border border-blue-800/40 px-2 py-0.5 rounded">holdAsInteresting</span>
-                )}
-                {crystal.homeCheck.keepAsStrongCandidate && (
-                  <span className="text-xs bg-green-900/40 text-green-300 border border-green-800/40 px-2 py-0.5 rounded">keepAsStrongCandidate</span>
-                )}
-              </div>
+              <div className="mb-2"><HomeCheckChips homeCheck={crystal.homeCheck} /></div>
               <ul className="space-y-0.5">
                 {crystal.homeCheck.reasons.map((r, i) => (
                   <li key={i} className="text-slate-400 text-xs">• {r}</li>
@@ -544,18 +472,12 @@ export function EventDetailPage({ crystal, crystals, navigate, navigateToEvent }
         {/* REVISED: revision timeline, similar events, memory links */}
         {tab === 'revised' && (
           <div className="space-y-4">
-            <RevisionTimeline entries={crystal.revisionHistory} />
-
-            {similarCrystals.length > 0 && (
-              <div>
-                <p className="text-slate-500 text-xs uppercase tracking-wide mb-2">Memory Links – Similar Events</p>
-                <div className="space-y-2">
-                  {similarCrystals.map((c) => (
-                    <EventCard key={c.id} crystal={c} onClick={() => navigateToEvent(c.id)} />
-                  ))}
-                </div>
-              </div>
-            )}
+            <ReviewForm onSubmit={(value) => onReview(crystal.id, value)} />
+            <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
+              <p className="text-slate-400 text-xs uppercase tracking-wide mb-3">History</p>
+              <RevisionTimeline entries={crystal.revisionHistory} />
+            </div>
+            <SimilarCrystalsCard matches={similar} context={similarContext} onOpen={navigateToEvent} />
           </div>
         )}
       </div>

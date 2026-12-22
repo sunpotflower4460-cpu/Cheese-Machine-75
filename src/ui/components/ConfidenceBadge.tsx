@@ -4,19 +4,12 @@ type ConfidenceBadgeProps = {
   size?: 'sm' | 'md'
 }
 
+/** Deliberately uncoloured: a green number would read as "confirmed", which no value here means. */
 export function ConfidenceBadge({ value, label, size = 'sm' }: ConfidenceBadgeProps) {
-  const pct = Math.round(value * 100)
-  const color =
-    pct >= 70 ? 'bg-green-900 text-green-300 border-green-700' :
-    pct >= 45 ? 'bg-amber-900 text-amber-300 border-amber-700' :
-    'bg-red-900 text-red-300 border-red-700'
-
-  const text = size === 'md' ? 'text-sm' : 'text-xs'
-
   return (
-    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border ${color} ${text} font-mono`}>
-      {label && <span className="opacity-70">{label}</span>}
-      <span>{pct}%</span>
+    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-slate-800 text-slate-200 border-slate-600 font-mono ${size === 'md' ? 'text-sm' : 'text-xs'}`}>
+      {label && <span className="text-slate-400">{label}</span>}
+      <span>{Math.round(value * 100)}%</span>
     </span>
   )
 }
