@@ -6,6 +6,11 @@ type GuidePanelProps = {
   compact?: boolean
 }
 
+/** Guide sections start with a **heading:**; everything else is plain text. */
+export function GuideText({ text }: { text: string }) {
+  return text.split(/\*\*(.+?)\*\*/).map((part, i) => (i % 2 === 1 ? <strong key={i} className="text-white">{part}</strong> : part))
+}
+
 export function GuidePanel({ guide, compact = false }: GuidePanelProps) {
   return (
     <div className="space-y-3">
@@ -25,7 +30,7 @@ export function GuidePanel({ guide, compact = false }: GuidePanelProps) {
             <BookOpen size={14} className="text-blue-400" />
             <span className="text-slate-300 text-xs font-semibold uppercase tracking-wide">Deep Analysis</span>
           </div>
-          <p className="text-slate-300 text-sm leading-relaxed whitespace-pre-wrap">{guide.deepGuide}</p>
+          <p className="text-slate-300 text-sm leading-relaxed whitespace-pre-wrap"><GuideText text={guide.deepGuide} /></p>
         </div>
       )}
 
@@ -48,7 +53,7 @@ export function GuidePanel({ guide, compact = false }: GuidePanelProps) {
         </div>
         <ul className="space-y-1">
           {guide.cautionNotes.map((note, i) => (
-            <li key={i} className="text-amber-200/80 text-xs leading-relaxed">• {note}</li>
+            <li key={i} className="text-amber-200 text-xs leading-relaxed">• {note}</li>
           ))}
         </ul>
       </div>

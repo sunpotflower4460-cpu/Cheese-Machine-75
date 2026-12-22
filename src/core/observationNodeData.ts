@@ -148,7 +148,7 @@ export const OBS_PATTERN_RULES: Array<{ id: string; label: string; reqNodes: str
     id: 'clean_particle_track',
     label: 'Clean Track-like Candidate',
     reqNodes: ['linear_trace', 'possible_particle_candidate', 'low_noise_context'],
-    description: 'Strong track-like candidate evidence under cleaner conditions.',
+    description: 'A clear track-like shape in a low-noise frame.',
   },
   {
     id: 'ambiguous_candidate',

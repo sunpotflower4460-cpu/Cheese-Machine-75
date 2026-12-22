@@ -1,14 +1,15 @@
 {
   "name": "cheese-machine-75",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "e2e": "npm run build && node e2e/journeys.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.8.0",

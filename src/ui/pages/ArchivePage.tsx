@@ -75,7 +75,7 @@ export function ArchivePage({ store, navigate, navigateToEvent }: ArchivePagePro
         <div className="flex items-center gap-2 mb-6">
           <Archive size={18} className="text-slate-400" />
           <h1 className="text-lg font-bold text-white">Archive</h1>
-          <span className="text-slate-500 text-sm ml-auto">{crystals.length} crystals</span>
+          <span className="text-slate-400 text-sm ml-auto">{crystals.length} crystals</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -100,7 +100,7 @@ export function ArchivePage({ store, navigate, navigateToEvent }: ArchivePagePro
 
         {/* Controls */}
         <div className="flex flex-wrap items-center gap-2 mb-4">
-          <span className="text-slate-500 text-xs">Sort:</span>
+          <span className="text-slate-400 text-xs">Sort:</span>
           {(['date', 'confidence', 'recheck'] as SortKey[]).map((key) => (
             <button
               key={key}
@@ -131,7 +131,7 @@ export function ArchivePage({ store, navigate, navigateToEvent }: ArchivePagePro
         {/* List */}
         {sorted.length === 0 ? (
           <div className="text-center py-10 border border-dashed border-slate-700 rounded-lg">
-            <p className="text-slate-500 text-sm">
+            <p className="text-slate-400 text-sm">
               {filterRecheck ? 'No events flagged for recheck.' : 'No crystals saved yet.'}
             </p>
           </div>

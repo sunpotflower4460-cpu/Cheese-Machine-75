@@ -16,8 +16,8 @@ const NAV_ITEMS: Array<{ label: string; route: Route; Icon: React.ComponentType<
 
 export function NavBar({ navigate, current }: NavBarProps) {
   return (
-    <nav className="bg-slate-900 border-b border-slate-700 px-4 py-2 flex items-center gap-1">
-      <div className="flex items-center gap-2 mr-6">
+    <nav className="bg-slate-900 border-b border-slate-700 px-2 sm:px-4 py-2 flex flex-wrap items-center gap-1">
+      <div className="flex w-full sm:w-auto items-center gap-2 px-2 sm:px-0 sm:mr-6">
         <Microscope size={18} className="text-green-400" />
         <span className="text-white font-semibold text-sm tracking-wide">Cheese Machine 75</span>
       </div>
@@ -27,7 +27,8 @@ export function NavBar({ navigate, current }: NavBarProps) {
           <button
             key={route}
             onClick={() => navigate(route)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-sm transition-colors ${
+            aria-current={active ? 'page' : undefined}
+            className={`flex flex-1 sm:flex-none flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 px-1 sm:px-3 py-1.5 rounded text-xs sm:text-sm transition-colors ${
               active
                 ? 'bg-slate-700 text-white'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'

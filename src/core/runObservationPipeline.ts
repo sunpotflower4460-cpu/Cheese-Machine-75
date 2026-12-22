@@ -15,6 +15,7 @@
 
 import { OBS_BINDING_RULES, OBS_CORE_NODES, OBS_PATTERN_RULES } from './observationNodeData'
 import { buildObservationStateVector } from './observation/buildObservationStateVector'
+import { isRealMeasuredSource } from './observation/measuredSource'
 import { assessDataQuality } from './observation/assessDataQuality'
 import type {
   DataQualityFlag,
@@ -230,6 +231,11 @@ export function runObservationPipeline(input: ObservationInput): ObservationPipe
     unmeasured: input.unmeasuredFeatures ?? [],
     qualityFlags: qualityAssessment.flags,
     hotPixelOverlap: input.thresholdSignal?.detectedTracks?.[0]?.hotPixelOverlap,
+    evidence: {
+      realPixels: input.measuredSource !== undefined && isRealMeasuredSource(input.measuredSource),
+      calibrated: input.calibration?.status === 'applied',
+      temporal: input.temporal !== undefined,
+    },
   })
   const elapsedMs = now() - start
 

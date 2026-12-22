@@ -25,11 +25,6 @@ body {
   min-width: 320px;
 }
 
-button,
-input {
-  font: inherit;
-}
-
 .scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;

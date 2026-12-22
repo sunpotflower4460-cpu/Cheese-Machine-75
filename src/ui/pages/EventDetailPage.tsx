@@ -111,10 +111,10 @@ export function EventDetailPage({
             <h1 className="text-lg font-bold text-white">
               {morphologyCandidate.label}
             </h1>
-            <p className="text-slate-500 text-xs font-mono mt-0.5">{crystal.id}</p>
+            <p className="text-slate-400 text-xs font-mono mt-0.5">{crystal.id}</p>
           </div>
           <div className="flex gap-2">
-            <ConfidenceBadge value={sv.confidence} label="confidence" size="md" />
+            {!qualityAssessment.flags.includes('no-candidate') && <ConfidenceBadge value={sv.confidence} label="confidence" size="md" />}
           </div>
         </div>
 
@@ -129,8 +129,8 @@ export function EventDetailPage({
         </div>
 
         {/* Image + overlay (quick view above tabs) */}
-        <div className="flex items-start gap-4 mb-6">
-          <div>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-4 mb-6">
+          <div className="shrink-0">
             <OverlayCanvas
               key={crystal.id}
               rawImageUri={crystal.rawImageUri}
@@ -154,14 +154,14 @@ export function EventDetailPage({
             {/* Measured source badge — always visible so users can immediately see provenance */}
             <div className="bg-slate-800 border border-slate-700 rounded-lg p-3 text-xs">
               <div className="flex justify-between mb-1">
-                <span className="text-slate-500 uppercase tracking-wide">M2 Source</span>
+                <span className="text-slate-400 uppercase tracking-wide">M2 Source</span>
               </div>
               <MeasuredSourceBadge source={crystal.measuredSource} showDescription />
             </div>
             {/* Recheck status badge */}
             <div className="bg-slate-800 border border-slate-700 rounded-lg p-3 text-xs">
               <div className="flex justify-between mb-1">
-                <span className="text-slate-500 uppercase tracking-wide">Recheck</span>
+                <span className="text-slate-400 uppercase tracking-wide">Recheck</span>
                 <span className={recheck ? 'text-amber-300' : 'text-slate-300'}>
                   {recheck ? 'Needed' : 'Not pending'}
                 </span>
@@ -175,8 +175,6 @@ export function EventDetailPage({
               <button onClick={handleDelete} className="rounded bg-slate-800 hover:bg-red-900/50 border border-slate-700 px-3 py-1.5 text-red-300">Delete</button>
             </div>
             {deleteError && <p role="alert" className="text-red-300 text-xs">Not deleted: {deleteError}</p>}
-            <div>
-            </div>
           </div>
         </div>
 
@@ -189,7 +187,7 @@ export function EventDetailPage({
               className={`px-3 py-2 text-sm transition-colors ${
                 tab === id
                   ? 'text-white border-b-2 border-green-400'
-                  : 'text-slate-500 hover:text-slate-300'
+                  : 'text-slate-400 hover:text-slate-300'
               }`}
             >
               {label}
@@ -197,7 +195,7 @@ export function EventDetailPage({
           ))}
         </div>
         {/* Layer note: shows which mapping stage output is being viewed */}
-        <p className="text-slate-600 text-xs mb-4">
+        <p className="text-slate-400 text-xs mb-4">
           {TABS.find((t) => t.id === tab)?.layerNote}
         </p>
 
@@ -206,72 +204,54 @@ export function EventDetailPage({
         {/* RAW: source image and capture context */}
         {tab === 'raw' && (
           <div className="space-y-4">
-        <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-slate-500 text-xs uppercase tracking-wide">Source Image</p>
-            <span className={`flex items-center gap-1 text-[10px] px-2 py-0.5 rounded border ${
-              isUploaded
-                ? 'bg-blue-900/40 text-blue-300 border-blue-700/40'
-                : isCamera
-                  ? 'bg-amber-900/40 text-amber-200 border-amber-800/40'
-                  : 'bg-slate-700 text-slate-400 border-slate-600'
-            }`}>
-              {isUploaded && <Upload size={9} />}
-              {isCamera && <Camera size={9} />}
-              {sourceLabel}
-            </span>
-          </div>
-          <div className="flex gap-4 items-start">
-            <OverlayCanvas
-              rawImageUri={crystal.rawImageUri}
-              hypotheses={[]}
-                  showOverlay={false}
-                  width={140}
-              height={140}
-            />
-            <div className="flex-1 text-xs text-slate-400 space-y-1">
-              {isUploaded ? (
-                <p>User-uploaded image — used as Raw observation input.</p>
-              ) : isCamera ? (
-                <p>Captured via browser camera — the frame as the browser delivered it, stored without loss.</p>
-              ) : (
-                <p>Hand-drawn example image, not a sensor capture.</p>
-              )}
-              <p>Use the <span className="text-slate-300">Measured</span> tab to see extracted features.</p>
-              <p>Use the <span className="text-slate-300">Inferred</span> tab to see the guide and patterns.</p>
-                </div>
+            <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-slate-400 text-xs uppercase tracking-wide">Source image</p>
+                <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded border bg-slate-700 text-slate-300 border-slate-600">
+                  {isUploaded && <Upload size={11} />}
+                  {isCamera && <Camera size={11} />}
+                  {sourceLabel}
+                </span>
               </div>
+              {crystal.rawImageUri
+                ? <img src={crystal.rawImageUri} alt="Unmodified source" className="w-full rounded bg-black" style={{ imageRendering: 'pixelated' }} />
+                : <p className="text-slate-400 text-xs">No image is stored with this event.</p>}
+              <p className="mt-2 text-slate-400 text-xs">
+                {isUploaded ? 'Your uploaded file, stored unchanged.'
+                  : isCamera ? 'The frame as the browser delivered it, stored without loss.'
+                    : 'Hand-drawn example image, not a sensor capture.'}
+              </p>
             </div>
             <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
-              <p className="text-slate-500 text-xs uppercase tracking-wide mb-2">Capture Context</p>
+              <p className="text-slate-400 text-xs uppercase tracking-wide mb-2">Capture Context</p>
               <dl className="space-y-1 text-xs">
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Event ID</dt>
-                  <dd className="text-slate-300 font-mono">{crystal.pipelineResult.input.eventId}</dd>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Event ID</dt>
+                  <dd className="text-slate-300 font-mono text-right break-all">{crystal.pipelineResult.input.eventId}</dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Source</dt>
-                  <dd className="text-slate-300 font-mono">{sourceLabel}</dd>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Source</dt>
+                  <dd className="text-slate-300 font-mono text-right break-all">{sourceLabel}</dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Device</dt>
-                  <dd className="text-slate-300 font-mono">{crystal.pipelineResult.input.context.deviceId}</dd>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Device</dt>
+                  <dd className="text-slate-300 font-mono text-right break-all">{crystal.pipelineResult.input.context.deviceId}</dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Session</dt>
-                  <dd className="text-slate-300 font-mono">{crystal.pipelineResult.input.context.sessionId}</dd>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Session</dt>
+                  <dd className="text-slate-300 font-mono text-right break-all">{crystal.pipelineResult.input.context.sessionId}</dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Timestamp</dt>
-                  <dd className="text-slate-300 font-mono">{crystal.pipelineResult.input.context.timestamp}</dd>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Timestamp</dt>
+                  <dd className="text-slate-300 font-mono text-right break-all">{crystal.pipelineResult.input.context.timestamp}</dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Exposure</dt>
-                  <dd className="text-slate-300 font-mono">{input.context.exposureMs > 0 ? `${input.context.exposureMs} ms` : 'not reported by the camera'}</dd>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-slate-400">Exposure</dt>
+                  <dd className="text-slate-300 font-mono text-right break-all">{input.context.exposureMs > 0 ? `${input.context.exposureMs} ms` : 'not reported by the camera'}</dd>
                 </div>
                 {crystal.pipelineResult.input.notes && (
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">Notes</dt>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-400">Notes</dt>
                     <dd className="text-slate-300">{crystal.pipelineResult.input.notes}</dd>
                   </div>
                 )}
@@ -304,7 +284,7 @@ export function EventDetailPage({
 
             {/* Data quality flags */}
             <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
-              <p className="text-slate-500 text-xs uppercase tracking-wide mb-2 flex items-center gap-1">
+              <p className="text-slate-400 text-xs uppercase tracking-wide mb-2 flex items-center gap-1">
                 <AlertTriangle size={11} className="text-amber-400" /> Data Quality Flags
               </p>
 
@@ -316,31 +296,9 @@ export function EventDetailPage({
                   ))}
                 </ul>
               ) : (
-                <p className="text-slate-500 text-xs">No quality notes recorded.</p>
+                <p className="text-slate-400 text-xs">No quality notes recorded.</p>
               )}
             </div>
-
-            {/* Source type hint */}
-            {(isUploaded || isCamera) && (
-              <div
-                className={`rounded-lg p-3 ${
-                  isUploaded
-                    ? 'bg-blue-900/20 border border-blue-700/40'
-                    : 'bg-amber-900/20 border border-amber-800/40'
-                }`}
-              >
-                {isUploaded && (
-                  <p className="text-blue-300 text-xs">
-                    <span className="font-semibold">Uploaded image features</span> — These measurements were extracted from your uploaded image.
-                  </p>
-                )}
-                {isCamera && (
-                  <p className="text-amber-200 text-xs">
-                    <span className="font-semibold">Camera frame features</span> — Measurements derive from the captured browser camera frame.
-                  </p>
-                )}
-              </div>
-            )}
 
             {input.temporal && (
               <div className="bg-slate-800 border border-slate-700 rounded-lg p-3 text-xs">
@@ -358,7 +316,7 @@ export function EventDetailPage({
                     </div>
                   ))}
                 </dl>
-                <p className="text-slate-500 mt-2">Derived from two frames. The stored raw image is the current frame only.</p>
+                <p className="text-slate-400 mt-2">Derived from two frames. The stored raw image is the current frame only.</p>
               </div>
             )}
 
@@ -368,7 +326,7 @@ export function EventDetailPage({
             </div>
 
             <div className="bg-slate-900/60 border border-slate-700 rounded-md p-2">
-              <p className="text-slate-500 text-[11px]">
+              <p className="text-slate-400 text-[11px]">
                 Nodes, bindings, patterns, state vector, and caution check are in the <span className="text-slate-300">Inferred</span> tab — they are conclusions constructed by the pipeline, not direct measurements.
               </p>
             </div>
@@ -381,10 +339,10 @@ export function EventDetailPage({
             {/* Activated nodes */}
             <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
               <div className="flex items-center justify-between mb-2">
-                <p className="text-slate-500 text-xs uppercase tracking-wide flex items-center gap-1">
-                  <Cpu size={11} /> Activated Observation Nodes <span className="text-slate-600 text-[10px] ml-1">[M4]</span>
+                <p className="text-slate-400 text-xs uppercase tracking-wide flex items-center gap-1">
+                  <Cpu size={11} /> Activated Observation Nodes <span className="text-slate-400 text-[11px] ml-1">[M4]</span>
                 </p>
-                <p className="text-slate-600 text-[10px]">Feature → Node (Inferred)</p>
+                <p className="text-slate-400 text-[11px]">Feature → Node (Inferred)</p>
               </div>
               <div className="space-y-2">
                 {crystal.pipelineResult.activatedNodes.map((n) => (
@@ -393,7 +351,7 @@ export function EventDetailPage({
                       <span className="text-slate-200 text-xs font-mono">{n.label.replace(/_/g, ' ')}</span>
                       <span className="text-xs text-slate-400 font-mono">{n.category} {(n.value * 100).toFixed(0)}%</span>
                     </div>
-                    <p className="text-slate-500 text-[11px] mt-1">Because: {n.reasons.join('; ')}</p>
+                    <p className="text-slate-400 text-[11px] mt-1">Because: {n.reasons.join('; ')}</p>
                   </div>
                 ))}
               </div>
@@ -401,13 +359,13 @@ export function EventDetailPage({
 
             {/* State vector (M6) */}
             <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
-              <p className="text-slate-500 text-xs uppercase tracking-wide mb-2">
-                State Vector <span className="text-slate-600 text-[10px]">[M6 — Inferred]</span>
+              <p className="text-slate-400 text-xs uppercase tracking-wide mb-2">
+                State Vector <span className="text-slate-400 text-[11px]">[M6 — Inferred]</span>
               </p>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 {(Object.entries(sv) as [string, number][]).map(([k, v]) => (
                   <div key={k} className="flex justify-between">
-                    <span className="text-slate-500">{k}</span>
+                    <span className="text-slate-400">{k}</span>
                     <span className="text-slate-300 font-mono">{v.toFixed(2)}</span>
                   </div>
                 ))}
@@ -416,8 +374,8 @@ export function EventDetailPage({
 
             {/* Morphology Candidate — Inferred */}
             <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
-              <p className="text-slate-500 text-xs uppercase tracking-wide mb-2 flex items-center gap-1">
-                Morphology Candidate <span className="text-slate-600 text-[10px] ml-1">[Inferred]</span>
+              <p className="text-slate-400 text-xs uppercase tracking-wide mb-2 flex items-center gap-1">
+                Morphology Candidate <span className="text-slate-400 text-[11px] ml-1">[Inferred]</span>
               </p>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-white text-sm font-semibold">{morphologyCandidate.label}</span>
@@ -441,14 +399,14 @@ export function EventDetailPage({
             <GuidePanel guide={crystal.guideBundle} />
             {crystal.pipelineResult.liftedPatterns.length > 0 && (
               <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
-                <p className="text-slate-500 text-xs uppercase tracking-wide mb-2">Lifted Patterns <span className="text-slate-600 text-[10px]">[M4 — Inferred]</span></p>
+                <p className="text-slate-400 text-xs uppercase tracking-wide mb-2">Lifted Patterns <span className="text-slate-400 text-[11px]">[M4 — Inferred]</span></p>
                 {crystal.pipelineResult.liftedPatterns.map((p) => (
                   <div key={p.id} className="mb-2">
                     <div className="flex items-center justify-between">
                       <span className="text-white text-sm font-medium">{p.label}</span>
                       <span className="text-slate-400 text-xs font-mono">{(p.score * 100).toFixed(0)}%</span>
                     </div>
-                    <p className="text-slate-500 text-xs mt-0.5">{p.matchedNodes.join(', ')}</p>
+                    <p className="text-slate-400 text-xs mt-0.5">{p.matchedNodes.join(', ')}</p>
                   </div>
                 ))}
               </div>
@@ -456,8 +414,8 @@ export function EventDetailPage({
 
             {/* Home check result (M8) */}
             <div className="bg-slate-800 border border-amber-800/40 rounded-lg p-3">
-              <p className="text-slate-500 text-xs uppercase tracking-wide mb-2 flex items-center gap-1">
-                <AlertTriangle size={11} className="text-amber-400" /> Caution Check <span className="text-slate-600 text-[10px] ml-1">[M8 — Inferred]</span>
+              <p className="text-slate-400 text-xs uppercase tracking-wide mb-2 flex items-center gap-1">
+                <AlertTriangle size={11} className="text-amber-400" /> Caution Check <span className="text-slate-400 text-[11px] ml-1">[M8 — Inferred]</span>
               </p>
               <div className="mb-2"><HomeCheckChips homeCheck={crystal.homeCheck} /></div>
               <ul className="space-y-0.5">

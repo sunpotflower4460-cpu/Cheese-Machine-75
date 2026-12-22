@@ -21,7 +21,7 @@ const TRIGGER_LABEL: Record<ObservationRevisionEntry['trigger'], string> = {
 export function RevisionTimeline({ entries }: RevisionTimelineProps) {
   if (entries.length === 0) {
     return (
-      <div className="text-slate-500 text-sm text-center py-4">
+      <div className="text-slate-400 text-sm text-center py-4">
         No reviews yet.
       </div>
     )
@@ -40,7 +40,7 @@ export function RevisionTimeline({ entries }: RevisionTimelineProps) {
           <div className="pb-3 min-w-0">
             <div className="flex items-center gap-2 mb-1">
               <span className="text-slate-200 text-xs font-semibold">{entry.review ? REVIEW_LABELS[entry.review.label].label : TRIGGER_LABEL[entry.trigger]}</span>
-              <span className="text-slate-500 text-xs flex items-center gap-1">
+              <span className="text-slate-400 text-xs flex items-center gap-1">
                 <Clock size={10} />
                 {new Date(entry.timestamp).toLocaleString()}
               </span>

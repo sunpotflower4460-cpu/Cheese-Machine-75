@@ -42,11 +42,11 @@ export function AnalysisProvenanceCard({ provenance, defaultExpanded = false }: 
         </div>
         <button
           onClick={() => setExpanded((v) => !v)}
-          className="flex items-center gap-1 text-slate-500 hover:text-slate-300 transition-colors"
+          className="flex items-center gap-1 text-slate-400 hover:text-slate-300 transition-colors"
           aria-expanded={expanded}
           aria-label="Toggle provenance details"
         >
-          <span className="text-[10px]">{expanded ? 'Hide' : 'Details'}</span>
+          <span className="text-[11px]">{expanded ? 'Hide' : 'Details'}</span>
           {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </button>
       </div>
@@ -54,19 +54,19 @@ export function AnalysisProvenanceCard({ provenance, defaultExpanded = false }: 
       {/* Summary row — always visible */}
       <div className="px-3 py-2 grid grid-cols-2 gap-x-4 gap-y-1">
         <div>
-          <span className="text-slate-500">Algorithm</span>
+          <span className="text-slate-400">Algorithm</span>
           <p className="text-slate-300 font-mono">{provenance.algorithmId}</p>
         </div>
         <div>
-          <span className="text-slate-500">Version</span>
+          <span className="text-slate-400">Version</span>
           <p className="text-slate-300 font-mono">{provenance.analysisVersion}</p>
         </div>
         <div>
-          <span className="text-slate-500">Input kind</span>
+          <span className="text-slate-400">Input kind</span>
           <p className="text-slate-300">{provenance.rawInputKind}</p>
         </div>
         <div>
-          <span className="text-slate-500">Calibration</span>
+          <span className="text-slate-400">Calibration</span>
           <p className={CALIBRATION_COLORS[provenance.calibrationStatus]}>
             {CALIBRATION_LABELS[provenance.calibrationStatus]}
           </p>
@@ -78,14 +78,14 @@ export function AnalysisProvenanceCard({ provenance, defaultExpanded = false }: 
         <div className="border-t border-slate-700 px-3 py-2 space-y-2">
           {hasLimitations && (
             <div>
-              <div className="flex items-center gap-1 mb-1 text-slate-500 uppercase tracking-wide">
+              <div className="flex items-center gap-1 mb-1 text-slate-400 uppercase tracking-wide">
                 <ShieldCheck size={11} />
                 <span>Limitations</span>
               </div>
               <ul className="space-y-0.5">
                 {provenance.limitations.map((lim, i) => (
                   <li key={i} className="text-slate-400 leading-snug">
-                    <span className="text-slate-600 mr-1">•</span>{lim}
+                    <span className="text-slate-400 mr-1">•</span>{lim}
                   </li>
                 ))}
               </ul>
@@ -109,12 +109,12 @@ export function AnalysisProvenanceCard({ provenance, defaultExpanded = false }: 
           )}
 
           {!hasLimitations && !hasWarnings && (
-            <p className="text-slate-600">No limitations or warnings recorded.</p>
+            <p className="text-slate-400">No limitations or warnings recorded.</p>
           )}
 
           <div className="pt-1 border-t border-slate-700/60">
-            <span className="text-slate-600">Recorded at: </span>
-            <span className="text-slate-500 font-mono">{provenance.createdAt}</span>
+            <span className="text-slate-400">Recorded at: </span>
+            <span className="text-slate-400 font-mono">{provenance.createdAt}</span>
           </div>
         </div>
       )}
@@ -122,7 +122,7 @@ export function AnalysisProvenanceCard({ provenance, defaultExpanded = false }: 
       {/* Warning indicator on summary row when collapsed */}
       {!expanded && hasWarnings && (
         <div className="px-3 pb-2">
-          <span className="inline-flex items-center gap-1 text-amber-400/80 text-[10px]">
+          <span className="inline-flex items-center gap-1 text-amber-400/80 text-[11px]">
             <AlertTriangle size={10} />
             {provenance.warnings.length} warning{provenance.warnings.length > 1 ? 's' : ''}
           </span>

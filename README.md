@@ -1,14 +1,48 @@
 # Cheese Machine 75
 
-**Cheese Machine 75 is an observation, interpretation, and recording app built on Node-AI-Z.**
+**An observation notebook for particle-like sensor event candidates from a covered camera.**
 
-## Concept
+Cover a phone or webcam lens, and the sensor should stay dark. Now and then a few pixels light up. The cause may be a hot pixel, heat, a light leak, or something passing through the sensor. Cheese Machine 75 records these moments, rules out what it can, and shows what is left as a *candidate*.
 
-Cheese Machine 75 is not an emotional support tool. It is an observation platform designed for detecting, interpreting, and archiving particle detection events from low-cost camera sensors (e.g., Raspberry Pi cameras acting as makeshift particle detectors).
+The philosophy is **don't overclaim**. One camera cannot confirm a particle, so the app never says that it did.
 
-Where Node-AI-Z maps emotional states to a field of nodes, Cheese Machine 75 maps event features — brightness, linearity, noise, rarity — to an observation node field. The pipeline produces structured interpretations, caution flags, and revision histories for each detected event.
+Everything runs in the browser. No image or measurement is uploaded.
 
-The philosophy: **don't overclaim**. Rare signals are interesting; they are not proof. Every event gets a guide, a home/caution check, and a memory link to similar events.
+## What it does
+
+- **Observation sessions**: samples the camera 1, 2, 5 or 10 times a second and keeps a frame when something bright appears that was absent one sample earlier. Up to 12 candidates wait for review, and they survive a reload. The session also records observing time and why other bright frames were set aside.
+- **Dark calibration**: records 30–100 dark frames and maps pixels that are hot or unstable. A baseline belongs to one camera and resolution, and is reported as out of date after 7 days.
+- **Single frames and uploads**: runs the same measurements on one camera frame or a JPEG, PNG or WebP file.
+- **Candidate review**: shows the raw image, overlays in image-pixel coordinates, quality flags, and a caution check before you save.
+- **Archive**: keeps saved events as *Observation Crystals* in IndexedDB, with JSON backup and import, and CSV export.
+- **Reviews**: you label an event later (likely artifact, worth a recheck, …). Reviews are appended and never change the original record.
+- **Similar events**: finds comparable events in the archive and shows every value behind the match. Their reviews can make the app more cautious, never less.
+- **Studio** shows how a result was derived, and **Lab** compares two events.
+
+## Using it
+
+1. Cover the lens completely and keep the device still.
+2. Observe → Camera → **Calibrate**.
+3. **Observe** → Start observation. The page must stay open and visible; browsers stop the camera in background tabs.
+4. Review the candidates: save or discard.
+5. Export a backup from time to time. The archive exists only in that browser.
+
+The camera needs HTTPS or `localhost`.
+
+## Development
+
+```bash
+npm ci
+npm run dev      # development server
+npm run lint
+npm test         # measurement, calibration, session, caution, storage
+npm run build    # type check and static build in dist/
+npm run e2e      # all user journeys in Chromium with a synthetic camera; needs Playwright
+```
+
+For `npm run e2e`, install Playwright once: `npm install --no-save playwright@1.63.0 && npx playwright install chromium`. Set `E2E_SHOTS=<folder>` to keep screenshots.
+
+`dist/` is static and uses hash URLs, so any static host works.
 
 ## Relationship to Node-AI-Z
 
@@ -36,20 +70,24 @@ Cheese Machine 75 では、観測データは一度に完成するのではな�
 
 ### 主要写像
 
-| ID | 名前 | 入力 | 出力 | 実装場所 |
+| ID | 名前 | 入力 | 出力 | 実装場所 (`src/core/`) |
 |---|---|---|---|---|
-| **M2** | EventToMeasured | Event / Raw frame | EventFeatures (Measured) | `extractEventFeatures.ts` |
-| **M4** | MeasuredToNodes | EventFeatures + Context | Nodes / Bindings / Patterns | `runObservationPipeline.ts` |
-| **M6** | NodesToStateVector | Nodes / Bindings / Patterns / Features | ObservationStateVector | `buildObservationStateVector.ts` |
-| **M8** | StateToCaution | StateVector + Nodes | ObservationHomeCheck | `buildObservationHomeCheck.ts` |
-| **M10** | PipelineToGuide | Pipeline result + HomeCheck | GuideBundle | `buildGuideText.ts` |
+| **M1** | DarkFramesToBaseline | 暗フレーム列 | BackgroundModel (hot / unstable mask) | `calibration/darkCalibration.ts` |
+| **M2** | EventToMeasured | Raw frame | EventFeatures (Measured) | `measurement/analyzeFrame.ts` |
+| **M3** | FramesToTemporalEvidence | 連続する2フレーム | TemporalEvidence (Measured) | `session/sessionAnalyzer.ts` |
+| **M4** | MeasuredToNodes | EventFeatures + Quality | Nodes / Bindings / Patterns | `runObservationPipeline.ts` |
+| **M6** | NodesToStateVector | Nodes / Features / Evidence | ObservationStateVector | `observation/buildObservationStateVector.ts` |
+| **M7** | ArchiveToContext | 保存済み Crystal + Review | SimilarContext | `memory/similarCrystals.ts` |
+| **M8** | StateToCaution | StateVector + SimilarContext | ObservationHomeCheck | `observation/buildObservationHomeCheck.ts` |
+| **M10** | PipelineToGuide | Pipeline result + HomeCheck | GuideBundle | `guide/buildGuideText.ts` |
 | **M11** | LayersToCrystal | Raw + Measured + Inferred | ObservationCrystal | `buildObservationCrystal.ts` |
+| **M12** | ReviewToRevised | UserReview | Revision history (追記のみ) | `revision/review.ts` |
 
 これにより、「なぜこの Guide が出たか」「Crystal に何が記録されているか」を
 M2 → M4 → M6 → M8 → M10 → M11 の順に遡ることができる。
 
-M2 (EventToMeasured) の出力が Measured 層。
-M4 以降（MeasuredToNodes, NodesToStateVector, StateToCaution, PipelineToGuide）の出力は Inferred 層に属する。
+M1 / M2 / M3 の出力が Measured 層、M12 の出力が Revised 層。
+M4〜M10の出力は Inferred 層に属する。
 
 特に M6 では、Nodes / Bindings / Patterns / Features を
 ObservationStateVector（confidence, artifactRisk, particleLikelihood, caution など）へ写像する。
@@ -61,76 +99,38 @@ ObservationStateVector（confidence, artifactRisk, particleLikelihood, caution �
 
 ## 4 Layers
 
-1. **Raw** — raw sensor capture: source image, raw frame, raw log, sourceType, and other unprocessed source input
-2. **Measured** — what is directly measured from the raw input: extracted features, detected lines, and numerical analysis results
-3. **Inferred** — what the pipeline concludes or constructs from measured data: activated observation nodes, bindings, lifted patterns, state vector, home/caution result, guide bundle, and overlay hypotheses
-4. **Revised** — revision history, recheck flags, memory links, reevaluation, and later updates
+1. **Raw**: the captured frame or uploaded file, stored unchanged, with its capture context
+2. **Measured**: values computed from pixels, calibration, or two consecutive frames
+3. **Inferred**: nodes, patterns, state vector, morphology, caution check, guide, predicted and simulated overlays
+4. **Revised**: your reviews and later findings, appended to the history
 
-## Studio traceability
+## How measuring works
 
-- Studio の Current Mapping Flow は M2/M4/M6/M8/M10/M11 の各ステップへジャンプし、対応セクションをハイライトして確認できます。
-- 各セクションにはどの layer に属するか（Raw / Measured / Inferred / Revised）を示す badge を表示しています。
-- M6 の ObservationStateVector では features / nodes / patterns を contributor として薄く可視化し、confidence や artifactRisk が立ち上がった根拠を追いやすくしました。
-- Guide と Home Check も同じ写像の流れで辿れるため、「なぜこの Guide になったか」を Studio 上で確認できます。
-- M4 以降 (nodes / bindings / patterns / state vector / home/caution result / guide bundle / overlay hypotheses) は Inferred 層に属します。Measured (M2 出力) は特徴量や検出線などの直接測定結果のみです。
+- **Background**: median and σ-clipped standard deviation of the frame.
+- **Detection**: a spot needs a pixel at least 6σ and 16 brightness levels above the background. It then grows into connected pixels above 3σ and 8 levels. Spots of one pixel are counted but are not candidates.
+- **Shape**: weighted principal axes give length and width in pixels, and a quadratic fit gives curvature. Features are scaled to 0–1 and the pixel values stay visible.
+- **Sessions**: a candidate must be absent in the previous sample. Static light, known bad pixels, places that flash repeatedly, whole-frame changes and frames that are not dark are set aside, and each reason is counted.
+- **Rarity**: the rank among at least 10 saved events measured by the same version. Below that it is shown as "not measured".
+- **Evidence limits**: artifact risk has a floor and confidence a ceiling that depend on what was checked:
 
-## Measured feature visibility
+| Measurement | Lowest artifact risk | Highest confidence |
+|---|---|---|
+| Built-in sample, or pixels not readable | 50% | 50% |
+| Single frame, not calibrated | 40% | 55% |
+| Compared with the previous frame, not calibrated | 30% | 65% |
+| Single frame, calibrated | 25% | 70% |
+| Compared with the previous frame, calibrated | 15% | 80% |
 
-- **Event Detail** の Measured タブでは、Raw から直接抽出された特徴量や検出線などの測定結果（geometry / noise / rarity など）を表示します。
-- Measured タブはあくまで「測定値」のみを扱います。Nodes / Bindings / Patterns / State Vector / Home Check / Guide / Overlay hypotheses は Inferred 側で扱います。
-- uploaded image 由来の観測では、「この画像から抽出された特徴」であることを明示するヒントを表示します。
-- **Studio** の Measured セクションでは、特徴量の意味説明を強化し、uploaded image 由来であることを sourceType バッジで示します。
-- feature → node → state のつながりを薄く可視化し、どの特徴がどの node / state に寄与したかを追いやすくしました。
-- sourceType（sample / uploaded-image）を Event Detail と Studio の両方で表示し、観測の由来を分かりやすくしました。
+These percentages are design choices that order the evidence. They are not measured probabilities.
 
-## What the MVP Can Do
+## Limits
 
-- Load and cycle through sample particle detection events
-- **Upload a local image (jpg/png/webp) as a Raw observation input** — use the "Upload" tab in Live Observe
-- **Capture a single frame from the browser camera and use it as a Raw observation input** — open the "Camera" tab in Live Observe and capture the current frame
-  - Camera source has been stabilized for mobile use with improved ready/error state management
-  - Camera-first UI layout optimized for mobile devices
-  - Clear permission handling and error messages for common camera issues
-- Run the full observation pipeline on each event (sample, uploaded, or camera-captured)
-- Display activated nodes, bindings, and lifted patterns
-- Render a guide bundle (quick/deep/bridge + caution notes)
-- Apply a home/caution check (prevents overclaiming)
-- Save events as **observation crystals** to localStorage (sourceType is preserved: `sample`, `uploaded-image`, or `camera`)
-- View crystal archive with sorting; uploaded-image and camera crystals are marked with badges
-- Full event detail view with raw/measured/inferred/revised layers (Raw tab shows source type)
-- Lab view for comparing two events side by side
-- Studio view showing the full internal pipeline process
-- SVG overlay visualization with measured/predicted/simulated tracks
+- Anything that happens between two samples is not seen.
+- Phone cameras apply noise reduction and compression that the browser cannot switch off. Faint or one-pixel events can disappear before the app sees them.
+- Many browsers do not report the exposure time. It is then shown as "not reported".
+- Detection was tested on synthetic frames with known contents, not against a reference particle detector.
+- Not suitable for measuring radiation, or for medical or safety decisions.
 
-## Input Sources
+## Not planned for now
 
-Cheese Machine 75 supports three Raw input sources:
-
-| sourceType | Description |
-|---|---|
-| `sample` | Built-in sample particle detection events (SVG placeholders) |
-| `uploaded-image` | User-uploaded image (jpg/png/webp) treated as a Raw observation input |
-| `camera` | Single frame captured from the browser camera and frozen as Raw input |
-
-All three sources flow through the same pipeline (M2 → M4 → M6 → M8 → M10 → M11).
-Feature extraction for uploaded and camera frames is currently a lightweight placeholder (image-dimension-based);
-pixel-level analysis and continuous real-time detection are planned follow-ups.
-
-**Camera capture improvements (latest):**
-- Stricter video ready-state validation: camera only becomes "ready" when video is truly playable with valid dimensions
-- No simultaneous error/ready states: stale errors are cleared when starting, retrying, or successfully capturing
-- Improved error messages: specific handling for permission denied, camera busy, unsupported browsers
-- Mobile-first UI: camera panel is prominent and capture button is large and easy to tap
-- Single-frame capture workflow: optimized for "open → capture → save" flow on mobile devices
-
-Note: Camera capture is currently single-frame based. Continuous streaming analysis and advanced pixel-level detection are future enhancements.
-
-## Future Plans
-
-- Continuous camera streaming with real-time detection and richer image processing
-- Advanced pixel-level image analysis for uploaded images (currently uses lightweight dimension-based features)
-- Cross-device correlation via shared session IDs
-- Monte Carlo simulation overlay comparison
-- Cloud archive with user accounts
-- Statistical baseline characterization across many events
-- Export to standard particle physics formats (HepMC, ROOT-compatible CSV)
+Cloud accounts, machine-learning classification, cross-device coincidence and particle-physics file formats. The first useful next step would be recordings from real covered sensors, to check the thresholds.

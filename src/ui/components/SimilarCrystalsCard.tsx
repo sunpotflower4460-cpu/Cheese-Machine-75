@@ -14,7 +14,7 @@ export function SimilarCrystalsCard({ matches, context, onOpen }: Props) {
     <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
       <p className="text-slate-400 text-xs uppercase tracking-wide mb-1">Similar events in this archive</p>
       <p className="text-slate-300 text-sm">{context.reason}</p>
-      <p className="text-slate-500 text-xs mt-1 mb-2">Resemblance is context for caution and review. It is not evidence of origin.</p>
+      <p className="text-slate-400 text-xs mt-1 mb-2">Resemblance is context for caution and review. It is not evidence of origin.</p>
       <div className="space-y-2">
         {matches.map((match) => {
           const { crystal, latestReview: review } = match
@@ -24,7 +24,7 @@ export function SimilarCrystalsCard({ matches, context, onOpen }: Props) {
               <summary className="cursor-pointer p-2.5 text-xs">
                 <span className="text-slate-200 font-semibold">{Math.round(match.score * 100)}% similar</span>
                 <span className="text-slate-400"> · {crystal.morphologyCandidate.label} · {new Date(crystal.createdAt).toLocaleString()}</span>
-                <span className={`block mt-1 ${isArtifact ? 'text-red-300' : review ? 'text-blue-300' : 'text-slate-500'}`}>
+                <span className={`block mt-1 ${isArtifact ? 'text-red-300' : review ? 'text-blue-300' : 'text-slate-400'}`}>
                   {review ? `Reviewed: ${REVIEW_LABELS[review.label].label}` : 'Not reviewed yet'}
                 </span>
                 {match.keyMatches.length > 0 && <span className="block mt-1 text-slate-400">Closest in: {match.keyMatches.join(', ')}</span>}
@@ -36,7 +36,7 @@ export function SimilarCrystalsCard({ matches, context, onOpen }: Props) {
                 </p>
                 <table className="w-full">
                   <thead>
-                    <tr className="text-slate-500 text-left">
+                    <tr className="text-slate-400 text-left">
                       <th className="font-normal">Dimension</th><th className="font-normal">This vs that</th>
                       <th className="font-normal text-right">Closeness</th><th className="font-normal text-right">Weight</th>
                     </tr>

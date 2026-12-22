@@ -102,10 +102,15 @@ export async function putRecords(records: Partial<{ [S in StoreName]: Array<Stor
   const db = await openDb()
   return new Promise((resolve, reject) => {
     const tx = db.transaction(names, 'readwrite')
-    for (const name of names) for (const record of records[name]!) tx.objectStore(name).put(record)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(describe(tx.error))
     tx.onabort = () => reject(describe(tx.error))
+    try {
+      for (const name of names) for (const record of records[name]!) tx.objectStore(name).put(record)
+    } catch (error) {
+      tx.abort() // otherwise the records before the failing one would still be committed
+      reject(error)
+    }
   })
 }
 

@@ -27,15 +27,15 @@ export function FeatureGrid({ features, input }: { features: EventFeatures; inpu
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-slate-300 text-xs font-semibold">{label}</p>
-                <p className="text-slate-500 text-[11px] mt-0.5">{description}</p>
+                <p className="text-slate-400 text-[11px] mt-0.5">{description}</p>
               </div>
               {measured ? (
                 <div className="text-right shrink-0">
                   <p className="text-slate-200 font-mono text-sm">{features[key].toFixed(3)}</p>
-                  {pixels[key] && <p className="text-slate-500 font-mono text-[11px]">{pixels[key]}</p>}
+                  {pixels[key] && <p className="text-slate-400 font-mono text-[11px]">{pixels[key]}</p>}
                 </div>
               ) : (
-                <span className="text-slate-500 text-xs shrink-0">not measured</span>
+                <span className="text-slate-400 text-xs shrink-0">not measured</span>
               )}
             </div>
             {measured && (

@@ -21,7 +21,7 @@ export const ModeSwitch = ({ mode, onChange }: ModeSwitchProps) => (
           key={key}
           type="button"
           onClick={() => onChange(key)}
-          className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors ${isActive ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+          className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors ${isActive ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400 hover:text-slate-800'}`}
         >
           <Icon className="h-4 w-4" />
           <span>{label}</span>

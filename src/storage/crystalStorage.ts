@@ -1,7 +1,7 @@
 // Observation Crystal storage. One event = one ObservationCrystal.
 
 import type {
-  AnalysisProvenance, ObservationCrystal, ObservationRevisionEntry,
+  AnalysisProvenance, MeasuredSource, ObservationCrystal, ObservationRevisionEntry,
 } from '../types/observation'
 import { classifyMorphology } from '../core/morphology/classifyMorphology'
 import { getAll, putRecords, updateRecord } from './db'
@@ -11,8 +11,7 @@ const LEGACY_KEY = 'cheese_machine_crystals'
 const LEGACY_MIGRATED_KEY = 'cheese_machine_crystals_migrated'
 
 /** Minimal provenance stub for crystals saved before AnalysisProvenance was introduced. */
-function missingProvenance(c: ObservationCrystal): AnalysisProvenance {
-  const source = c.measuredSource ?? 'sample-authored'
+function missingProvenance(c: ObservationCrystal, source: MeasuredSource): AnalysisProvenance {
   return {
     measuredSource: source,
     algorithmId: source === 'placeholder-dimension' ? 'placeholder-v1' : source === 'pixel-derived' ? 'pixel-edge-v1' : 'authored-v1',
@@ -28,12 +27,13 @@ function missingProvenance(c: ObservationCrystal): AnalysisProvenance {
 /** Fill in fields that older versions did not write. Existing values are never changed. */
 export function normalizeCrystal(c: ObservationCrystal): ObservationCrystal {
   const sourceType = c.sourceType ?? 'sample'
+  // Early versions had no pixel analysis at all, so anything unlabelled is a placeholder or a sample.
+  const measuredSource = c.measuredSource ?? (sourceType === 'sample' ? 'sample-authored' : 'placeholder-dimension')
   return {
     ...c,
     sourceType,
-    // Early versions had no pixel analysis at all, so anything unlabelled is a placeholder or a sample.
-    measuredSource: c.measuredSource ?? (sourceType === 'sample' ? 'sample-authored' : 'placeholder-dimension'),
-    analysisProvenance: c.analysisProvenance ?? missingProvenance(c),
+    measuredSource,
+    analysisProvenance: c.analysisProvenance ?? missingProvenance(c, measuredSource),
     morphologyCandidate: c.morphologyCandidate ?? classifyMorphology({ features: c.features }),
     pipelineResult: {
       ...c.pipelineResult,

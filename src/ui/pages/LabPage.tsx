@@ -37,7 +37,7 @@ export function LabPage({ crystals, navigate }: LabPageProps) {
         {crystals.length < 2 ? (
           <div className="text-center py-10 border border-dashed border-slate-700 rounded-lg">
             <p className="text-slate-400 text-sm">Need at least 2 saved crystals to compare.</p>
-            <p className="text-slate-600 text-xs mt-1">Go to Observe and save some events first.</p>
+            <p className="text-slate-400 text-xs mt-1">Go to Observe and save some events first.</p>
           </div>
         ) : (
           <>
@@ -48,7 +48,7 @@ export function LabPage({ crystals, navigate }: LabPageProps) {
                 { label: 'Event B', value: idB, set: setIdB },
               ].map(({ label, value, set }) => (
                 <div key={label}>
-                  <p className="text-slate-500 text-xs mb-1">{label}</p>
+                  <p className="text-slate-400 text-xs mb-1">{label}</p>
                   <div className="relative">
                     <select
                       value={value}
@@ -130,7 +130,7 @@ export function LabPage({ crystals, navigate }: LabPageProps) {
 
                 {/* Caution comparison */}
                 <div className="bg-slate-800 border border-amber-800/40 rounded-lg p-3 mb-4">
-                  <p className="text-slate-500 text-xs uppercase tracking-wide mb-3">Caution Check Comparison</p>
+                  <p className="text-slate-400 text-xs uppercase tracking-wide mb-3">Caution Check Comparison</p>
                   <div className="grid grid-cols-2 gap-4 text-xs">
                     {[
                       { label: 'A', crystal: crystalA },

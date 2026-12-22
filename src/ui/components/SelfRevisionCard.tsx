@@ -38,7 +38,7 @@ export const SelfRevisionCard = ({ entry, onTuningAction }: SelfRevisionCardProp
   if (!entry) {
     return (
       <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 text-center">
-        <p className="text-sm text-slate-500">No revision data for this interaction yet.</p>
+        <p className="text-sm text-slate-400">No revision data for this interaction yet.</p>
       </div>
     )
   }
@@ -50,20 +50,20 @@ export const SelfRevisionCard = ({ entry, onTuningAction }: SelfRevisionCardProp
     <div className="bg-white rounded-2xl shadow-sm border border-indigo-200 p-5 space-y-4">
       <div className="flex items-start justify-between">
         <div>
-          <h3 className="text-[10px] font-bold uppercase tracking-widest text-indigo-600 mb-1 flex items-center gap-1.5">
+          <h3 className="text-[11px] font-bold uppercase tracking-widest text-indigo-600 mb-1 flex items-center gap-1.5">
             <RefreshCcw className="w-3.5 h-3.5" /> Self-Revision
           </h3>
           <p className="text-sm text-slate-700 font-medium">{entry.note}</p>
         </div>
         <div className="flex items-center gap-2">
           {getStatusIcon(entry.status)}
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{entry.status}</span>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{entry.status}</span>
         </div>
       </div>
 
       {hasIssues && (
         <div className="bg-amber-50/50 border border-amber-200 rounded-lg p-3">
-          <h4 className="text-[10px] font-bold uppercase tracking-widest text-amber-700 mb-2">Detected Issues</h4>
+          <h4 className="text-[11px] font-bold uppercase tracking-widest text-amber-700 mb-2">Detected Issues</h4>
           <div className="flex flex-wrap gap-1.5">
             {entry.issueTags.map((tag, index) => (
               <span key={index} className="px-2 py-1 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold border border-amber-200">
@@ -76,16 +76,16 @@ export const SelfRevisionCard = ({ entry, onTuningAction }: SelfRevisionCardProp
 
       {hasChanges && (
         <div className="space-y-2">
-          <h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-600">Proposed Changes ({entry.proposedChanges.length})</h4>
+          <h4 className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Proposed Changes ({entry.proposedChanges.length})</h4>
           {entry.proposedChanges.map((change) => (
             <div key={change.id} className={`rounded-lg border p-3 ${getStatusColor(change.status)}`}>
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 bg-white/70 rounded">
+                    <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 bg-white/70 rounded">
                       {getKindLabel(change.kind)}
                     </span>
-                    <span className="text-xs font-mono text-slate-600">{change.key}</span>
+                    <span className="text-xs font-mono text-slate-400">{change.key}</span>
                   </div>
                   <p className="text-xs font-medium leading-relaxed">{change.reason}</p>
                 </div>
@@ -98,28 +98,28 @@ export const SelfRevisionCard = ({ entry, onTuningAction }: SelfRevisionCardProp
                 <div className="flex gap-1.5 mt-2 pt-2 border-t border-current/20">
                   <button
                     onClick={() => onTuningAction(change.id, 'keep')}
-                    className="flex-1 px-2 py-1 text-[10px] font-bold rounded bg-green-100 text-green-700 hover:bg-green-200 transition-colors"
+                    className="flex-1 px-2 py-1 text-[11px] font-bold rounded bg-green-100 text-green-700 hover:bg-green-200 transition-colors"
                     title="Keep this change"
                   >
                     Keep
                   </button>
                   <button
                     onClick={() => onTuningAction(change.id, 'soften')}
-                    className="flex-1 px-2 py-1 text-[10px] font-bold rounded bg-yellow-100 text-yellow-700 hover:bg-yellow-200 transition-colors"
+                    className="flex-1 px-2 py-1 text-[11px] font-bold rounded bg-yellow-100 text-yellow-700 hover:bg-yellow-200 transition-colors"
                     title="Apply at 50% strength"
                   >
                     Soften
                   </button>
                   <button
                     onClick={() => onTuningAction(change.id, 'revert')}
-                    className="flex-1 px-2 py-1 text-[10px] font-bold rounded bg-red-100 text-red-700 hover:bg-red-200 transition-colors"
+                    className="flex-1 px-2 py-1 text-[11px] font-bold rounded bg-red-100 text-red-700 hover:bg-red-200 transition-colors"
                     title="Discard this change"
                   >
                     Revert
                   </button>
                   <button
                     onClick={() => onTuningAction(change.id, 'lock')}
-                    className="px-2 py-1 text-[10px] font-bold rounded bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition-colors flex items-center gap-1"
+                    className="px-2 py-1 text-[11px] font-bold rounded bg-indigo-100 text-indigo-700 hover:bg-indigo-200 transition-colors flex items-center gap-1"
                     title="Lock as permanent"
                   >
                     <Lock className="w-3 h-3" />
@@ -129,7 +129,7 @@ export const SelfRevisionCard = ({ entry, onTuningAction }: SelfRevisionCardProp
 
               {change.status !== 'ephemeral' && (
                 <div className="mt-2 pt-2 border-t border-current/20">
-                  <span className="text-[10px] font-bold uppercase tracking-wider opacity-75">
+                  <span className="text-[11px] font-bold uppercase tracking-wider opacity-75">
                     Status: {change.status}
                   </span>
                 </div>

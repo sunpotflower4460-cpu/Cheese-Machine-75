@@ -98,7 +98,7 @@ export function HomePage({ crystals, sessions, candidateCount, navigate, navigat
           <div>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-slate-300 font-semibold text-sm uppercase tracking-wide">Recent Events</h2>
-              <button onClick={() => navigate('/archive')} className="text-slate-500 hover:text-slate-300 text-xs transition-colors">
+              <button onClick={() => navigate('/archive')} className="text-slate-400 hover:text-slate-300 text-xs transition-colors">
                 View all →
               </button>
             </div>
@@ -112,8 +112,8 @@ export function HomePage({ crystals, sessions, candidateCount, navigate, navigat
 
         {crystals.length === 0 && (
           <div className="text-center py-8 border border-dashed border-slate-700 rounded-lg">
-            <p className="text-slate-500 text-sm">No events saved yet.</p>
-            <p className="text-slate-600 text-xs mt-1">Start observing to capture your first crystal.</p>
+            <p className="text-slate-400 text-sm">No events saved yet.</p>
+            <p className="text-slate-400 text-xs mt-1">Start observing to capture your first crystal.</p>
           </div>
         )}
       </div>

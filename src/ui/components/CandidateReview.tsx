@@ -57,6 +57,8 @@ export function CandidateReview({ input, crystals, onSave, onOpen, onDone, doneL
   }, [input, archive])
   const { result, guide, homeCheck, similar, similarContext, provenance, overlays, copy, source } = view
   const sv = result.stateVector
+  // With nothing found there is no event these numbers could describe.
+  const noCandidate = result.qualityAssessment.flags.includes('no-candidate')
 
   const save = async () => {
     setSaveState({ phase: 'saving' })
@@ -113,7 +115,7 @@ export function CandidateReview({ input, crystals, onSave, onOpen, onDone, doneL
       </div>
 
       <div className="flex flex-col sm:flex-row items-start gap-4">
-        <div>
+        <div className="w-full sm:w-[300px] shrink-0">
           <OverlayCanvas
             key={view.input.eventId}
             rawImageUri={view.input.rawImageUri}
@@ -131,18 +133,18 @@ export function CandidateReview({ input, crystals, onSave, onOpen, onDone, doneL
           <MeasuredSourceBadge source={source} showDescription />
           <QualityFlags flags={result.qualityAssessment.flags} />
           <HomeCheckChips homeCheck={homeCheck} />
-          <dl className="space-y-1.5 text-xs">
+          {!noCandidate && <dl className="space-y-1.5 text-xs">
             {([
               ['Artifact risk', sv.artifactRisk],
               ['Track-like shape', sv.particleLikelihood],
               ['Confidence in this interpretation', sv.confidence],
             ] as Array<[string, number]>).map(([label, value]) => (
               <div key={label} className="flex items-center justify-between gap-2">
-                <dt className="text-slate-400">{label} <span className="text-slate-500">(inferred)</span></dt>
+                <dt className="text-slate-400">{label} <span className="text-slate-400">(inferred)</span></dt>
                 <dd className="text-slate-200 font-mono">{Math.round(value * 100)}%</dd>
               </div>
             ))}
-          </dl>
+          </dl>}
         </div>
       </div>
 

@@ -8,6 +8,7 @@ import { interpretObservation } from '../../core/interpretObservation'
 import { getSampleEvent } from '../../core/observation/detectObservationEvent'
 import { Atom, Camera, ChevronDown, AlertTriangle, Upload } from 'lucide-react'
 import { MeasuredSourceBadge } from '../components/MeasuredSourceBadge'
+import { GuideText } from '../components/GuidePanel'
 import { FeatureGrid } from '../components/FeatureGrid'
 import { AnalysisProvenanceCard } from '../components/AnalysisProvenanceCard'
 
@@ -105,7 +106,7 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
         {/* Summary card (Raw layer) */}
         <div ref={rawRef} className={`bg-slate-800 border border-slate-700 rounded-lg p-4 mb-4 ${highlight('raw')}`}>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded border bg-slate-700/60 text-slate-400 border-slate-600">Raw</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded border bg-slate-700/60 text-slate-400 border-slate-600">Raw</span>
           </div>
           <div className="flex items-start justify-between mb-2">
             <div>
@@ -114,7 +115,7 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
               {/* Source type display */}
               {sourceType && (
                 <div className="mt-1 flex items-center gap-1.5">
-                  <span className={`text-[10px] px-2 py-0.5 rounded border ${
+                  <span className={`text-[11px] px-2 py-0.5 rounded border ${
                     isUploaded
                       ? 'bg-blue-900/40 text-blue-300 border-blue-700/40'
                       : isCamera
@@ -126,10 +127,10 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
                     {isUploaded ? 'uploaded image' : sourceType}
                   </span>
                   {isUploaded && (
-                    <span className="text-slate-500 text-[10px]">Image-derived observation</span>
+                    <span className="text-slate-400 text-[11px]">Image-derived observation</span>
                   )}
                   {isCamera && (
-                    <span className="text-slate-500 text-[10px]">Captured via camera frame</span>
+                    <span className="text-slate-400 text-[11px]">Captured via camera frame</span>
                   )}
                 </div>
               )}
@@ -156,8 +157,8 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
 
         <div className="bg-slate-900 border border-slate-700 rounded-lg p-3 mb-4">
           <div className="flex items-center justify-between mb-2">
-            <p className="text-slate-500 text-xs uppercase tracking-wide">Current Mapping Flow</p>
-            <p className="text-[11px] text-slate-500 truncate max-w-[50%]">{vm.flowBlurb}</p>
+            <p className="text-slate-400 text-xs uppercase tracking-wide">Current Mapping Flow</p>
+            <p className="text-[11px] text-slate-400 truncate max-w-[50%]">{vm.flowBlurb}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             {vm.mappingFlow.map((step, index) => (
@@ -170,15 +171,15 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
                       ? 'border-blue-400 bg-blue-500/20 text-blue-50 shadow-blue-500/30 shadow'
                       : step.active
                         ? 'border-blue-500/40 bg-blue-500/10 text-blue-100'
-                        : 'border-slate-700 bg-slate-800 text-slate-500'
+                        : 'border-slate-700 bg-slate-800 text-slate-400'
                   }`}
                   aria-pressed={focusedStep === step.id}
                 >
                   <span>{step.label}</span>
-                  {step.mappingId && <span className="ml-1 text-[10px] text-slate-400">[{step.mappingId}]</span>}
-                  {step.name && step.name !== step.label && <span className="ml-2 text-[10px] text-slate-400">{step.name}</span>}
+                  {step.mappingId && <span className="ml-1 text-[11px] text-slate-400">[{step.mappingId}]</span>}
+                  {step.name && step.name !== step.label && <span className="ml-2 text-[11px] text-slate-400">{step.name}</span>}
                 </button>
-                {index < vm.mappingFlow.length - 1 && <span className="text-slate-600">→</span>}
+                {index < vm.mappingFlow.length - 1 && <span className="text-slate-400">→</span>}
               </div>
             ))}
           </div>
@@ -187,8 +188,8 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
               {focusedStepInfo.label} {focusedStepInfo.mappingId && `[${focusedStepInfo.mappingId}]`} {focusedStepInfo.name && focusedStepInfo.name !== focusedStepInfo.label ? `· ${focusedStepInfo.name}` : ''}
             </p>
             {focusedStepInfo.description && <p className="text-slate-400 mt-1">{focusedStepInfo.description}</p>}
-            {focusedStepInfo.outputLabel && <p className="text-slate-500 mt-1">Outputs: {focusedStepInfo.outputLabel}</p>}
-            <p className="text-slate-500 mt-1">Click any step to jump to the related evidence below.</p>
+            {focusedStepInfo.outputLabel && <p className="text-slate-400 mt-1">Outputs: {focusedStepInfo.outputLabel}</p>}
+            <p className="text-slate-400 mt-1">Click any step to jump to the related evidence below.</p>
           </div>
         </div>
 
@@ -196,16 +197,16 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
         <div ref={measuredRef} className={`bg-slate-900 border border-slate-700 rounded-lg p-3 mb-4 ${highlight('measured')}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <p className="text-slate-500 text-xs uppercase tracking-wide">Measured [M2] — Extracted Features</p>
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-green-900/30 text-green-400 border-green-700/40">Measured</span>
+              <p className="text-slate-400 text-xs uppercase tracking-wide">Measured [M2] — Extracted Features</p>
+              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded border bg-green-900/30 text-green-400 border-green-700/40">Measured</span>
             </div>
             {isUploaded && (
-              <span className="text-blue-400 text-[10px] bg-blue-900/30 px-2 py-0.5 rounded border border-blue-700/30">
+              <span className="text-blue-400 text-[11px] bg-blue-900/30 px-2 py-0.5 rounded border border-blue-700/30">
                 from uploaded image
               </span>
             )}
             {isCamera && (
-              <span className="text-amber-200 text-[10px] bg-amber-900/30 px-2 py-0.5 rounded border border-amber-800/30">
+              <span className="text-amber-200 text-[11px] bg-amber-900/30 px-2 py-0.5 rounded border border-amber-800/30">
                 from camera frame
               </span>
             )}
@@ -231,8 +232,8 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
         {/* Morphology Candidate — Inferred (classified from Measured features) */}
         <div className="bg-slate-900 border border-slate-700 rounded-lg p-3 mb-4">
           <div className="flex items-center gap-2 mb-2">
-            <p className="text-slate-500 text-xs uppercase tracking-wide">Morphology — Candidate Shape</p>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
+            <p className="text-slate-400 text-xs uppercase tracking-wide">Morphology — Candidate Shape</p>
+            <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
           </div>
           <div className="flex items-center justify-between mb-2">
             <span className="text-white text-sm font-semibold">{vm.morphologyCandidate.label}</span>
@@ -257,8 +258,8 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
         <div ref={nodesRef} className={`space-y-4 ${highlight('nodes')}`}>
           <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
             <div className="flex items-center gap-2 mb-2">
-              <p className="text-slate-500 text-xs uppercase tracking-wide">Nodes [M4] — Active Signals ({vm.activeSignals.length})</p>
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
+              <p className="text-slate-400 text-xs uppercase tracking-wide">Nodes [M4] — Active Signals ({vm.activeSignals.length})</p>
+              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
             </div>
             <div className="space-y-2">
               {vm.activeSignals.map((s) => (
@@ -266,11 +267,11 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
                   <div className="flex items-center justify-between mb-0.5">
                     <span className="text-slate-300 text-xs font-mono">{s.label.replace(/_/g, ' ')}</span>
                     <div className="flex items-center gap-2">
-                      <span className="text-slate-500 text-xs">{s.category}</span>
+                      <span className="text-slate-400 text-xs">{s.category}</span>
                       <span className="text-slate-400 text-xs font-mono">{(s.value * 100).toFixed(0)}%</span>
                     </div>
                   </div>
-                  <p className="text-slate-600 text-xs">{s.description}</p>
+                  <p className="text-slate-400 text-xs">{s.description}</p>
                 </div>
               ))}
             </div>
@@ -278,7 +279,7 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
 
           {vm.patternCards.length > 0 && (
             <div className="bg-slate-800 border border-slate-700 rounded-lg p-3">
-              <p className="text-slate-500 text-xs uppercase tracking-wide mb-2">Lifted Patterns</p>
+              <p className="text-slate-400 text-xs uppercase tracking-wide mb-2">Lifted Patterns</p>
               {vm.patternCards.map((p) => (
                 <div key={p.id} className="mb-3">
                   <div className="flex items-center justify-between">
@@ -286,7 +287,7 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
                     <span className="text-slate-400 font-mono text-xs">{(p.score * 100).toFixed(0)}%</span>
                   </div>
                   <p className="text-slate-400 text-xs mt-0.5">{p.description}</p>
-                  <p className="text-slate-600 text-xs mt-0.5">Nodes: {p.matchedNodes.join(', ')}</p>
+                  <p className="text-slate-400 text-xs mt-0.5">Nodes: {p.matchedNodes.join(', ')}</p>
                 </div>
               ))}
             </div>
@@ -297,10 +298,10 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
         <div ref={stateRef} className={`bg-slate-800 border border-slate-700 rounded-lg p-3 mt-4 ${highlight('state')}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <p className="text-slate-500 text-xs uppercase tracking-wide">State [M6] — Observation State Vector</p>
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
+              <p className="text-slate-400 text-xs uppercase tracking-wide">State [M6] — Observation State Vector</p>
+              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
             </div>
-            <p className="text-slate-600 text-[10px]">Feature/Node → State relationships</p>
+            <p className="text-slate-400 text-[11px]">Feature/Node → State relationships</p>
           </div>
           <div className="space-y-3">
             {vm.stateVectorItems.map((item) => (
@@ -315,10 +316,10 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
                       <div key={`${item.key}-${c.sourceId}-${idx}`} className="flex items-start justify-between bg-slate-800/80 border border-slate-700 rounded p-2">
                         <div>
                           <p className="text-slate-200 text-xs font-semibold">{c.label}</p>
-                          <p className="text-slate-500 text-[11px]">{c.reason ?? `${c.sourceType} contributor`}</p>
+                          <p className="text-slate-400 text-[11px]">{c.reason ?? `${c.sourceType} contributor`}</p>
                         </div>
                         <div className="text-right">
-                          <p className="text-slate-400 text-[10px] uppercase">{c.sourceType}</p>
+                          <p className="text-slate-400 text-[11px] uppercase">{c.sourceType}</p>
                           {c.weight !== undefined && (
                             <p className={`font-mono text-[11px] ${c.weight >= 0 ? 'text-blue-300' : 'text-amber-300'}`}>
                               {c.weight >= 0 ? '+' : ''}
@@ -330,7 +331,7 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
                     ))}
                   </div>
                 ) : (
-                  <p className="text-slate-500 text-xs mt-1">No contributors tracked.</p>
+                  <p className="text-slate-400 text-xs mt-1">No contributors tracked.</p>
                 )}
               </div>
             ))}
@@ -340,10 +341,10 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
 
         {/* Internal process log */}
         <div className="bg-slate-900 border border-slate-700 rounded-lg p-3 mt-4 mb-4 font-mono text-xs">
-          <p className="text-slate-500 mb-2 uppercase tracking-wide">Pipeline Process Log</p>
+          <p className="text-slate-400 mb-2 uppercase tracking-wide">Pipeline Process Log</p>
           {vm.internalProcessLines.map((line) => (
             <div key={line.stage} className="flex gap-3 mb-1">
-              <span className="text-slate-500 w-32 shrink-0">[{line.stage}]</span>
+              <span className="text-slate-400 w-32 shrink-0">[{line.stage}]</span>
               <span className="text-slate-300 break-all">{line.content}</span>
             </div>
           ))}
@@ -352,10 +353,10 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
         {/* Caution notes — Inferred (M8) */}
         <div ref={cautionRef} className={`bg-slate-800 border border-amber-800/40 rounded-lg p-3 mb-4 ${highlight('caution')}`}>
           <div className="flex items-center gap-2 mb-2">
-            <p className="text-slate-500 text-xs uppercase tracking-wide flex items-center gap-1">
+            <p className="text-slate-400 text-xs uppercase tracking-wide flex items-center gap-1">
               <AlertTriangle size={11} className="text-amber-400" /> Home Check [M8]
             </p>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
+            <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
           </div>
           <ul className="space-y-1">
             {vm.cautionSummary.notes.map((note, i) => (
@@ -367,13 +368,13 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
         {/* Guide preview — Inferred (M10) */}
         <div ref={guideRef} className={`bg-slate-800 border border-slate-700 rounded-lg p-3 mb-4 ${highlight('guide')}`}>
           <div className="flex items-center gap-2 mb-2">
-            <p className="text-slate-500 text-xs uppercase tracking-wide">Guide [M10]</p>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
+            <p className="text-slate-400 text-xs uppercase tracking-wide">Guide [M10]</p>
+            <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded border bg-blue-900/30 text-blue-400 border-blue-700/40">Inferred</span>
           </div>
           <p className="text-white text-sm font-semibold mb-1">Quick</p>
           <p className="text-slate-300 text-sm mb-2">{vm.guidePreview.quickGuide}</p>
           <p className="text-slate-400 text-xs uppercase tracking-wide mb-1">Deep</p>
-          <p className="text-slate-300 text-sm mb-2">{vm.guidePreview.deepGuide}</p>
+          <p className="text-slate-300 text-sm mb-2"><GuideText text={vm.guidePreview.deepGuide} /></p>
           <p className="text-slate-400 text-xs uppercase tracking-wide mb-1">Bridge</p>
           <p className="text-slate-300 text-sm mb-2">{vm.guidePreview.bridgeGuide}</p>
           {vm.guidePreview.cautionNotes.length > 0 && (
@@ -391,8 +392,8 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
         {/* Crystal layer — M11 bundles Raw + Measured + Inferred + Revised */}
         <div ref={crystalRef} className={`bg-slate-800 border border-slate-700 rounded-lg p-3 mb-4 ${highlight('crystal')}`}>
           <div className="flex items-center gap-2 mb-2">
-            <p className="text-slate-500 text-xs uppercase tracking-wide">Crystal [M11]</p>
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border bg-slate-700/60 text-slate-400 border-slate-600">All Layers</span>
+            <p className="text-slate-400 text-xs uppercase tracking-wide">Crystal [M11]</p>
+            <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded border bg-slate-700/60 text-slate-400 border-slate-600">All Layers</span>
           </div>
           {activeCrystal ? (
             <div className="text-slate-300 text-sm space-y-1">
@@ -401,14 +402,14 @@ export function StudioPage({ crystals, selectedId, onSelect, navigate }: StudioP
               <p>Tags: {activeCrystal.tags.length > 0 ? activeCrystal.tags.join(', ') : 'None'}</p>
             </div>
           ) : (
-            <p className="text-slate-500 text-sm">This is the built-in sample. Save a crystal to fill this layer.</p>
+            <p className="text-slate-400 text-sm">This is the built-in sample. Save a crystal to fill this layer.</p>
           )}
         </div>
 
         {/* Overlay hints */}
         {vm.overlayHints.length > 0 && (
           <div className="bg-slate-800 border border-blue-800/40 rounded-lg p-3">
-            <p className="text-slate-500 text-xs uppercase tracking-wide mb-2">Overlay Hints</p>
+            <p className="text-slate-400 text-xs uppercase tracking-wide mb-2">Overlay Hints</p>
             {vm.overlayHints.map((hint, i) => (
               <p key={i} className="text-blue-300 text-xs">→ {hint}</p>
             ))}

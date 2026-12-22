@@ -5,7 +5,8 @@ import { useRef, useState } from 'react'
 import { Upload, X } from 'lucide-react'
 
 type ImageUploadInputProps = {
-  onImageReady: (imageUri: string, width: number, height: number, fileName: string) => void
+  /** Rejects when the image cannot be analysed */
+  onImageReady: (imageUri: string, width: number, height: number, fileName: string) => Promise<void>
   onClear?: () => void
 }
 
@@ -15,8 +16,14 @@ export function ImageUploadInput({ onImageReady, onClear }: ImageUploadInputProp
   const inputRef = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [fileName, setFileName] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const handleFile = (file: File) => {
+    setError(null)
+    if (!ACCEPTED.split(',').includes(file.type)) {
+      setError(`${file.name} is not a JPEG, PNG or WebP image.`)
+      return
+    }
     const reader = new FileReader()
     reader.onload = (e) => {
       const dataUrl = e.target?.result
@@ -27,15 +34,17 @@ export function ImageUploadInput({ onImageReady, onClear }: ImageUploadInputProp
       img.onload = () => {
         setPreview(dataUrl)
         setFileName(file.name)
-        onImageReady(dataUrl, img.naturalWidth, img.naturalHeight, file.name)
+        onImageReady(dataUrl, img.naturalWidth, img.naturalHeight, file.name).catch((cause: unknown) => {
+          setError(`${file.name} could not be analysed: ${cause instanceof Error ? cause.message : String(cause)}`)
+        })
       }
       img.onerror = () => {
-        console.error('Failed to load image')
+        setError(`${file.name} could not be opened as an image.`)
       }
       img.src = dataUrl
     }
     reader.onerror = () => {
-      console.error('Failed to read file')
+      setError(`${file.name} could not be read.`)
     }
     reader.readAsDataURL(file)
   }
@@ -48,12 +57,13 @@ export function ImageUploadInput({ onImageReady, onClear }: ImageUploadInputProp
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     const file = e.dataTransfer.files?.[0]
-    if (file && file.type.startsWith('image/')) handleFile(file)
+    if (file) handleFile(file)
   }
 
   const handleClear = () => {
     setPreview(null)
     setFileName(null)
+    setError(null)
     if (inputRef.current) inputRef.current.value = ''
     onClear?.()
   }
@@ -78,7 +88,7 @@ export function ImageUploadInput({ onImageReady, onClear }: ImageUploadInputProp
             </button>
           </div>
           {fileName && (
-            <p className="text-slate-500 text-xs px-2 py-1 truncate">{fileName}</p>
+            <p className="text-slate-400 text-xs px-2 py-1 truncate">{fileName}</p>
           )}
         </div>
       ) : (
@@ -91,16 +101,18 @@ export function ImageUploadInput({ onImageReady, onClear }: ImageUploadInputProp
           tabIndex={0}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click() } }}
         >
-          <Upload size={20} className="text-slate-500 mx-auto mb-2" />
+          <Upload size={20} className="text-slate-400 mx-auto mb-2" />
           <p className="text-slate-400 text-sm font-medium">Load image</p>
-          <p className="text-slate-600 text-xs mt-0.5">jpg / png / webp — or drag &amp; drop</p>
+          <p className="text-slate-400 text-xs mt-0.5">jpg / png / webp — or drag &amp; drop</p>
         </div>
       )}
+      {error && <p role="alert" className="mt-2 text-sm text-amber-200">{error}</p>}
       <input
         ref={inputRef}
         type="file"
         accept={ACCEPTED}
         className="hidden"
+        aria-label="Image file"
         onChange={handleChange}
       />
     </div>

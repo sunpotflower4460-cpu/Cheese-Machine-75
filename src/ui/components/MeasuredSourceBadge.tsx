@@ -36,10 +36,10 @@ export function MeasuredSourceBadge({ source, showDescription }: Props) {
         {label}
       </span>
       {showDescription && (
-        <p className={`text-[10px] leading-snug ${isCapped ? 'text-amber-400/80' : 'text-slate-500'}`}>
-          {isPlaceholder && 'Features derived from image dimensions only — not from real pixel analysis.'}
-          {isAuthored && 'Values authored by a human for demo or testing purposes — not sensor measurements.'}
-          {isReal && 'Values extracted from actual pixel analysis.'}
+        <p className={`text-xs leading-snug ${isCapped ? 'text-amber-200' : 'text-slate-400'}`}>
+          {isPlaceholder && 'The pixels could not be analysed, so nothing was measured in this image.'}
+          {isAuthored && 'Written by hand as an example. Not a sensor measurement.'}
+          {isReal && 'Values computed from the pixels of this frame. That says how they were obtained, not what caused the signal.'}
           {!isReal && !isPlaceholder && !isAuthored && 'Measurement provenance: ' + source}
         </p>
       )}

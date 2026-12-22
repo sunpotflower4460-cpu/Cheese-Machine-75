@@ -79,8 +79,10 @@ export function OverlayCanvas({
   const cleanComponents = components.filter((c) => !isHot(c.hotPixelOverlap))
   const brightPixels = cleanComponents.flatMap((c) => c.pixels)
   const measuredTracks = (thresholdSignal?.detectedTracks ?? []).filter((t) => !isHot(t.hotPixelOverlap))
-  const predictedTrackHypotheses = hypotheses.filter((h) => h.kind === 'predicted')
-  const simulatedTrackHypotheses = hypotheses.filter((h) => h.kind === 'simulated')
+  // Extending the line through a known bad pixel would suggest a track that nobody claims.
+  const shownHypotheses = hasMeasuredFrame && measuredTracks.length === 0 ? [] : hypotheses
+  const predictedTrackHypotheses = shownHypotheses.filter((h) => h.kind === 'predicted')
+  const simulatedTrackHypotheses = shownHypotheses.filter((h) => h.kind === 'simulated')
   const availableLayers = (Object.keys(LAYER_META) as OverlayLayerKey[]).filter((key) => {
     switch (key) {
       case 'bright-pixels': return brightPixels.length > 0
@@ -139,16 +141,14 @@ export function OverlayCanvas({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 max-w-full" style={{ width }}>
       <div
-        className="relative rounded-lg overflow-hidden border border-slate-600 bg-black"
-        style={{ width, height }}
+        className="relative w-full rounded-lg overflow-hidden border border-slate-600 bg-black"
+        style={{ aspectRatio: `${width} / ${height}` }}
       >
         {rawImageUri ? (
           <svg
-            className="absolute inset-0"
-            width={width}
-            height={height}
+            className="absolute inset-0 h-full w-full"
             viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
             preserveAspectRatio="xMidYMid meet"
             role="img"
@@ -204,7 +204,7 @@ export function OverlayCanvas({
           </svg>
         ) : (
           <div className="absolute inset-0 flex items-center justify-center">
-            <span className="text-slate-600 text-xs">No image</span>
+            <span className="text-slate-400 text-xs">No image</span>
           </div>
         )}
 
@@ -221,7 +221,7 @@ export function OverlayCanvas({
       </div>
 
       {showOverlay && availableLayers.length > 0 && (
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-1.5">
           {availableLayers.map((layer) => {
             const meta = LAYER_META[layer]
             const isVisible = layerVisibility[layer]
@@ -234,11 +234,11 @@ export function OverlayCanvas({
                 className={`flex items-center justify-between gap-2 rounded border px-2 py-1 text-left text-[11px] transition-colors ${
                   isVisible
                     ? 'border-slate-600 bg-slate-800 text-slate-100'
-                    : 'border-slate-800 bg-slate-900 text-slate-500'
+                    : 'border-slate-800 bg-slate-900 text-slate-400'
                 }`}
               >
                 <span className="min-w-0">
-                  <span className="mr-1 font-semibold uppercase tracking-wide text-[10px] text-slate-400">{meta.origin}</span>
+                  <span className="mr-1 font-semibold uppercase tracking-wide text-[11px] text-slate-400">{meta.origin}</span>
                   <span>{meta.label}</span>
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
