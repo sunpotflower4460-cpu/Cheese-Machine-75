@@ -44,3 +44,45 @@ export function writeFakeCamera(path, { width = 640, height = 480, frames, track
   }
   closeSync(file)
 }
+
+/**
+ * Camera for browsers that cannot play a file as one: runs inside the page and replaces getUserMedia
+ * with a canvas stream of the same scene. Permission prompts and camera hardware are not covered.
+ */
+export function installCanvasCamera({ hotPixels, tracks, frames, width = 640, height = 480 }) {
+  navigator.mediaDevices.getUserMedia = async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    const image = context.createImageData(width, height)
+    let frame = 0
+    const set = (x, y, value) => image.data.fill(value, ((y * width) + x) * 4, (((y * width) + x) * 4) + 3)
+    const draw = () => {
+      for (let i = 0; i < image.data.length; i += 4) {
+        const noise = 5 + (3 * (Math.random() + Math.random() + Math.random() - 1.5))
+        image.data[i] = image.data[i + 1] = image.data[i + 2] = noise
+        image.data[i + 3] = 255
+      }
+      for (const [x, y] of hotPixels) set(x, y, 215)
+      for (const { frame: at, from, to } of tracks) {
+        if (at !== frame % frames) continue
+        const steps = Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) * 2)
+        for (let s = 0; s <= steps; s += 1) {
+          set(Math.round(from[0] + (((to[0] - from[0]) * s) / steps)), Math.round(from[1] + (((to[1] - from[1]) * s) / steps)), 238)
+        }
+      }
+      context.putImageData(image, 0, 0)
+      frame += 1
+    }
+    draw()
+    const stream = canvas.captureStream(10)
+    const timer = setInterval(draw, 100)
+    const [track] = stream.getVideoTracks()
+    // Canvas tracks get a random name each time; a camera keeps its own, and its calibration depends on it.
+    Object.defineProperty(track, 'label', { value: 'Canvas camera' })
+    const stop = track.stop.bind(track)
+    track.stop = () => { clearInterval(timer); stop() }
+    return stream
+  }
+}

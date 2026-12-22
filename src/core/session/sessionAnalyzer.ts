@@ -9,7 +9,7 @@ import { analyzeFrame, type FrameAnalysis } from '../measurement/analyzeFrame'
 import { HOT_OVERLAP_HIGH, type HotPixelLookup } from '../measurement/hotPixels'
 import { MAX_DARK_MEDIAN } from '../calibration/darkCalibration'
 
-export const SESSION_DETECTION_VERSION = 'temporal-diff-v1/0.2.0'
+export const SESSION_DETECTION_VERSION = 'temporal-diff-v1/0.3.0'
 export const TRANSIENT_SCORE_MIN = 0.6
 /** If more than this share of the frame changed, the light or the device moved — not a local event. */
 const GLOBAL_CHANGE_MAX = 0.002

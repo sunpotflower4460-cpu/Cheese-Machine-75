@@ -12,9 +12,9 @@ import {
 } from './connectedComponents'
 import { HOT_OVERLAP_HIGH, measureHotPixelOverlap, type HotPixelLookup } from './hotPixels'
 import { measureTrack } from './pcaTrack'
-import { computeBrightnessStats } from './threshold'
+import { measureBackground } from './threshold'
 
-export const PIXEL_ANALYSIS_VERSION = '0.2.0'
+export const PIXEL_ANALYSIS_VERSION = '0.3.0'
 
 const LUMINANCE_MAX = 255
 const NOISE_STD_NORMALIZER = 40
@@ -71,7 +71,7 @@ export function analyzeFrame(
   if (hotPixels && (hotPixels.width !== width || hotPixels.height !== height)) {
     throw new Error('Hot-pixel mask does not match the frame size.')
   }
-  const stats = computeBrightnessStats(luminance)
+  const stats = measureBackground(luminance, width, height, hotPixels && ((index) => hotPixels.mask[index] === 1))
   const segmentation = segmentFrame(luminance, width, height, stats)
 
   const overlapOf = (segment: Segment): number | undefined =>

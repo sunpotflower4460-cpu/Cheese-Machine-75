@@ -1,6 +1,5 @@
 // Home/caution check for observation pipeline
 // Purpose: prevent exciting findings from being over-claimed
-// Parallel to homeLayer.ts but for observation domain
 //
 // 写像 M8: ObservationStateVector + Patterns → ObservationHomeCheck
 // このファイルは「パイプラインが出した状態」を受け取り、

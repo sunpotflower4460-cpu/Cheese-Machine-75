@@ -2,12 +2,14 @@
 //
 // The frame is modelled as "mostly dark background + a few bright pixels", so the background is
 // described with the median and a sigma-clipped standard deviation. Unlike mean/std these are not
-// dragged upward by the very event we are looking for, and a fixed k·sigma cut gives a predictable
-// false-pixel rate (for Gaussian noise, 6 sigma ≈ 0.001 per megapixel; mean + 2·std ≈ 23,000).
-// A session looks at thousands of megapixels per hour, so the seed cut has to be this strict;
-// the lower grow cut then recovers the faint parts of whatever was seeded.
+// dragged upward by the very event we are looking for. The seed cut has to be strict because a session
+// looks at thousands of megapixels per hour; the lower grow cut recovers the faint parts of a seed.
+//
+// k·sigma alone only works for Gaussian noise. measureBackground() therefore raises both cuts to
+// where the noise of the actual frame ends (see noiseTail.ts).
 
 import type { BrightnessStats } from '../../types/observation'
+import { measureNoiseTail } from './noiseTail'
 
 const LUMINANCE_MAX = 255
 /** Histogram resolution: 1/16 of a luminance level */
@@ -89,5 +91,22 @@ export function computeBrightnessStats(luminance: Float32Array): Required<Bright
     peakSnr: round4((max - median) / sigma),
     threshold: round4(threshold),
     growThreshold: round4(growThreshold),
+  }
+}
+
+/**
+ * Background statistics with the thresholds raised to what this frame's noise really reaches.
+ * A threshold of 256 means that noise reaches full brightness: nothing can be told apart from it.
+ */
+export function measureBackground(
+  luminance: Float32Array, width: number, height: number, isExcluded?: (index: number) => boolean,
+): Required<BrightnessStats> {
+  const stats = computeBrightnessStats(luminance)
+  const tail = measureNoiseTail(luminance, width, height, isExcluded)
+  const threshold = Math.min(LUMINANCE_MAX + 1, Math.max(stats.threshold, tail.ceiling))
+  return {
+    ...stats,
+    threshold: round4(threshold),
+    growThreshold: round4(Math.min(threshold, Math.max(stats.growThreshold, tail.shoulder))),
   }
 }

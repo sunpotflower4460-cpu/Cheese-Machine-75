@@ -4,15 +4,17 @@
 // Conversely, a pixel that lit up exactly once is NOT masked — that is what a real transient looks like.
 
 import type { BackgroundModel, MaskedPixel } from '../../types/observation'
-import { computeBrightnessStats } from '../measurement/threshold'
+import { measureBackground } from '../measurement/threshold'
 
 export const MIN_CALIBRATION_FRAMES = 30
 /** Above threshold in at least this fraction of frames → hot */
 const HOT_HIT_FRACTION = 0.3
 /** Fewer hits than that, but at least this many separate frames → unstable */
 const UNSTABLE_MIN_HITS = 2
-/** Per-pixel std (brightest sample excluded) at or above this many levels → unstable */
+/** Per-pixel std (brightest sample excluded) at or above this many levels… */
 const UNSTABLE_STD = 6
+/** …and this many times the noise of an ordinary pixel → unstable */
+const UNSTABLE_NOISE_FACTOR = 4
 /** A covered lens gives a near-black frame. Brighter than this and the session is measuring light, not the sensor. */
 export const MAX_DARK_MEDIAN = 40
 const MAX_BRIGHT_RATIO = 0.01
@@ -32,6 +34,7 @@ export class DarkCalibration {
   private meanSum = 0
   private medianSum = 0
   private stdSum = 0
+  private sigmaSum = 0
 
   constructor(width: number, height: number) {
     this.width = width
@@ -48,7 +51,7 @@ export class DarkCalibration {
     if (luminance.length !== this.hits.length) {
       return { ok: false, reason: 'The camera resolution changed during calibration.' }
     }
-    const stats = computeBrightnessStats(luminance)
+    const stats = measureBackground(luminance, this.width, this.height)
     if (stats.median > MAX_DARK_MEDIAN) {
       return { ok: false, reason: `Frame is not dark (typical brightness ${stats.median.toFixed(0)} of 255). Cover the lens completely.` }
     }
@@ -69,6 +72,7 @@ export class DarkCalibration {
     this.meanSum += stats.mean
     this.medianSum += stats.median
     this.stdSum += stats.std
+    this.sigmaSum += stats.sigma
     return { ok: true }
   }
 
@@ -78,6 +82,7 @@ export class DarkCalibration {
       return { ok: false, reason: `Only ${n} dark frames were collected; at least ${MIN_CALIBRATION_FRAMES} are needed.` }
     }
 
+    const unstableStd = Math.max(UNSTABLE_STD, UNSTABLE_NOISE_FACTOR * (this.sigmaSum / n))
     const hot: MaskedPixel[] = []
     const unstable: MaskedPixel[] = []
     const maxMasked = this.hits.length * MAX_MASKED_RATIO
@@ -90,7 +95,7 @@ export class DarkCalibration {
       const restVariance = Math.max(0, ((this.sumSquares[i] - peak * peak) / (n - 1)) - (restMean * restMean))
       const std = Math.sqrt(restVariance)
       const isHot = hits / n >= HOT_HIT_FRACTION
-      const isUnstable = !isHot && (hits >= UNSTABLE_MIN_HITS || std >= UNSTABLE_STD)
+      const isUnstable = !isHot && (hits >= UNSTABLE_MIN_HITS || std >= unstableStd)
       if (!isHot && !isUnstable) continue
 
       const pixel: MaskedPixel = {

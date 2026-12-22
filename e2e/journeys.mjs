@@ -1,5 +1,6 @@
-// End-to-end journeys in a real Chromium with a synthetic camera.
-// Usage: npm run e2e   (needs `npm run build` first and a Playwright install that can find Chromium)
+// End-to-end journeys in a real browser with a synthetic camera.
+// Usage: npm run e2e                        Chromium, the scene is played through its camera stack
+//        E2E_BROWSER=webkit npm run e2e     Safari's engine, the scene comes from a canvas stream
 
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
@@ -7,38 +8,40 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { preview } from 'vite'
-import { writeFakeCamera } from './fakeCamera.mjs'
+import { HOT_PIXELS, installCanvasCamera, writeFakeCamera } from './fakeCamera.mjs'
 
-const { chromium, devices } = createRequire(import.meta.url)('playwright')
+const playwright = createRequire(import.meta.url)('playwright')
+const browserName = process.env.E2E_BROWSER ?? 'chromium'
+const canvasCamera = browserName !== 'chromium' || process.env.E2E_CAMERA === 'canvas'
 const work = mkdtempSync(join(tmpdir(), 'cm75-'))
 const shots = process.env.E2E_SHOTS
 if (shots) mkdirSync(shots, { recursive: true })
 
-const TRACK = { from: [300, 200], to: [340, 224] }
+const twice = (frame, from, to) => [{ frame, from, to }, { frame: frame + 1, from, to }]
+const SCENES = {
+  quiet: { frames: 60, tracks: [] },
+  events: { frames: 100, tracks: [...twice(25, [300, 200], [340, 224]), ...twice(60, [120, 350], [150, 330])] },
+}
 // Chromium uses the file path as the camera's name, and a calibration belongs to one camera:
-// so both recordings are played from the same path. Chromium loops the file.
+// so every scene is played from the same path. Chromium loops the file.
 const camera = join(work, 'camera.y4m')
-const recordQuiet = () => writeFakeCamera(camera, { frames: 60 })
-const recordEvents = () => writeFakeCamera(camera, {
-  frames: 100,
-  tracks: [
-    { frame: 25, ...TRACK }, { frame: 26, ...TRACK },
-    { frame: 60, from: [120, 350], to: [150, 330] }, { frame: 61, from: [120, 350], to: [150, 330] },
-  ],
-})
 
 const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
 const url = server.resolvedUrls.local[0]
 const profile = join(work, 'profile')
 const pageErrors = []
 
-async function open(options = {}) {
-  const context = await chromium.launchPersistentContext(options.profile ?? profile, {
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${camera}`],
-    permissions: ['camera'],
+async function open(scene, options = {}) {
+  if (!canvasCamera) writeFakeCamera(camera, SCENES[scene])
+  const context = await playwright[browserName].launchPersistentContext(options.profile ?? profile, {
+    ...(canvasCamera ? {} : {
+      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${camera}`],
+      permissions: ['camera'],
+    }),
     acceptDownloads: true,
     ...(options.device ?? { viewport: { width: 1100, height: 900 } }),
   })
+  if (canvasCamera) await context.addInitScript(installCanvasCamera, { ...SCENES[scene], hotPixels: HOT_PIXELS })
   const page = context.pages()[0] ?? await context.newPage()
   page.on('pageerror', (e) => pageErrors.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error') pageErrors.push(m.text()) })
@@ -69,8 +72,7 @@ async function journey(name, run) {
   }
 }
 
-recordQuiet()
-let { context, page } = await open()
+let { context, page } = await open('quiet')
 
 await journey('1 sample → detail → Studio → Archive', async () => {
   await shot(page, '01-home')
@@ -154,8 +156,7 @@ await journey('3 camera single frame: known hot pixels are masked', async () => 
 })
 
 await context.close()
-recordEvents()
-;({ context, page } = await open())
+;({ context, page } = await open('events'))
 let eventId
 
 await journey('6 session → frozen candidates → save', async () => {
@@ -233,7 +234,7 @@ await journey('backup export → import into an empty browser', async () => {
   const expected = JSON.parse(readFileSync(file, 'utf8')).crystals.length
   await nav(page, 'Lab').click()
   await shot(page, '13-lab')
-  const other = await open({ profile: join(work, 'phone'), device: devices['iPhone 13'] && { ...devices['iPhone 13'], defaultBrowserType: undefined } })
+  const other = await open('quiet', { profile: join(work, 'phone'), device: playwright.devices['iPhone 13'] && { ...playwright.devices['iPhone 13'], defaultBrowserType: undefined } })
   await nav(other.page, 'Archive').click()
   await other.page.getByLabel('Backup file').setInputFiles(file)
   await other.page.getByText(`Imported ${expected} crystals.`).waitFor()

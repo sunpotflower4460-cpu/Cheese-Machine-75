@@ -18,6 +18,8 @@ function pushFlag(flags: DataQualityFlag[], notes: string[], flag: DataQualityFl
 const BRIGHT_MEDIAN = 100
 const MANY_ISOLATED_COMPONENTS = 12
 const LOW_SNR = 8
+/** Above this distance between background and threshold, noise hides a good part of what could be there */
+const NOISE_REACH_HIGH = 80
 
 export function assessDataQuality(input: ObservationInput): QualityAssessment {
   const flags: DataQualityFlag[] = []
@@ -43,6 +45,11 @@ export function assessDataQuality(input: ObservationInput): QualityAssessment {
   const thermalNoiseScore = Number(clamp(features.noiseScore).toFixed(3))
   if (thermalNoiseScore > 0.5) {
     pushFlag(flags, notes, 'thermal-noise-high', 'Background noise is elevated in this frame.')
+  }
+
+  const reach = signal ? signal.stats.threshold - signal.stats.median : 0
+  if (isPixelMeasurement && reach > NOISE_REACH_HIGH) {
+    pushFlag(flags, notes, 'thermal-noise-high', `This frame's own noise reaches far up: only spots at least ${Math.round(reach)} levels above the background stand out. Fainter events are not seen.`)
   }
 
   let lightLeakScore: number | undefined
@@ -74,7 +81,7 @@ export function assessDataQuality(input: ObservationInput): QualityAssessment {
       pushFlag(flags, notes, 'hot-pixel-overlap-high', `${Math.round(overlap * 100)}% of the candidate's signal lies on known hot or unstable pixels.`)
     }
 
-    if (calibrated && thermalNoiseScore < 0.15 && stats.median <= MAX_DARK_MEDIAN) {
+    if (calibrated && !flags.includes('thermal-noise-high') && thermalNoiseScore < 0.15 && stats.median <= MAX_DARK_MEDIAN) {
       pushFlag(flags, notes, 'good-dark-frame', 'Dark-frame conditions are favourable. This is still not proof of origin.')
     }
   }

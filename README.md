@@ -35,12 +35,12 @@ The camera needs HTTPS or `localhost`.
 npm ci
 npm run dev      # development server
 npm run lint
-npm test         # measurement, calibration, session, caution, storage
+npm test         # measurement, real sensor noise, calibration, session, caution, storage
 npm run build    # type check and static build in dist/
 npm run e2e      # all user journeys in Chromium with a synthetic camera; needs Playwright
 ```
 
-For `npm run e2e`, install Playwright once: `npm install --no-save playwright@1.63.0 && npx playwright install chromium`. Set `E2E_SHOTS=<folder>` to keep screenshots.
+For `npm run e2e`, install Playwright once: `npm install --no-save playwright@1.63.0 && npx playwright install chromium`. `E2E_BROWSER=webkit npm run e2e` runs the same journeys in Safari's engine. Set `E2E_SHOTS=<folder>` to keep screenshots.
 
 `dist/` is static and uses hash URLs, so any static host works.
 
@@ -107,7 +107,8 @@ ObservationStateVector（confidence, artifactRisk, particleLikelihood, caution �
 ## How measuring works
 
 - **Background**: median and σ-clipped standard deviation of the frame.
-- **Detection**: a spot needs a pixel at least 6σ and 16 brightness levels above the background. It then grows into connected pixels above 3σ and 8 levels. Spots of one pixel are counted but are not candidates.
+- **Detection**: a spot needs a pixel brighter than the frame's own noise is expected to reach, and at least 6σ and 16 levels above the background. It then grows into connected fainter pixels. Spots of one pixel are counted but are not candidates.
+- **Noise reach**: camera noise is not Gaussian, so the app reads the upper tail of the noise from each frame and extends it to the level that noise would pass in about one of 100 frames. If that level is high, the frame is flagged, because fainter events cannot be seen.
 - **Shape**: weighted principal axes give length and width in pixels, and a quadratic fit gives curvature. Features are scaled to 0–1 and the pixel values stay visible.
 - **Sessions**: a candidate must be absent in the previous sample. Static light, known bad pixels, places that flash repeatedly, whole-frame changes and frames that are not dark are set aside, and each reason is counted.
 - **Rarity**: the rank among at least 10 saved events measured by the same version. Below that it is shown as "not measured".
@@ -128,9 +129,9 @@ These percentages are design choices that order the evidence. They are not measu
 - Anything that happens between two samples is not seen.
 - Phone cameras apply noise reduction and compression that the browser cannot switch off. Faint or one-pixel events can disappear before the app sees them.
 - Many browsers do not report the exposure time. It is then shown as "not reported".
-- Detection was tested on synthetic frames with known contents, not against a reference particle detector.
+- Detection was tested on synthetic tracks and on real lens-cap frames from one camera model (see [the audit](docs/final-audit.md)), not on phones and not against a reference particle detector.
 - Not suitable for measuring radiation, or for medical or safety decisions.
 
 ## Not planned for now
 
-Cloud accounts, machine-learning classification, cross-device coincidence and particle-physics file formats. The first useful next step would be recordings from real covered sensors, to check the thresholds.
+Cloud accounts, machine-learning classification, cross-device coincidence and particle-physics file formats. The first useful next step would be recordings from covered phone cameras.
